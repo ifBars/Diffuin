@@ -21,3 +21,15 @@ jobs:
       - run: bun run typecheck
       - run: bun run test
       - run: bun run build
+
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: docker build -t diffuin .
+      - name: Check native dependencies in the image
+        run: |
+          docker run --rm --entrypoint node diffuin --input-type=module -e \
+            "import Database from 'better-sqlite3'; new Database(':memory:').close(); await import('./dist/src/claude.js')"
+          docker run --rm --entrypoint sh diffuin -c \
+            "node_modules/@anthropic-ai/claude-agent-sdk-linux-x64/claude --version && codex --version"
