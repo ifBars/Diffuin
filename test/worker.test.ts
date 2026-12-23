@@ -532,7 +532,7 @@ describe("Worker review delivery", () => {
 });
 
 describe("Worker provider fallback", () => {
-  async function process(requestedModel?: string) {
+  async function process(requestedModel?: string, progressUpdateFails = false) {
     const models: string[] = [];
     const comments: string[] = [];
     let status = "";
@@ -541,7 +541,10 @@ describe("Worker provider fallback", () => {
       getActorPermission: async () => "write",
       addReaction: async () => undefined,
       comment: async (_request: unknown, body: string) => { comments.push(body); return 5; },
-      updateComment: async (_request: unknown, _id: number, body: string) => { comments.push(body); },
+      updateComment: async (_request: unknown, _id: number, body: string) => {
+        if (progressUpdateFails && body.startsWith("I'm ")) throw new Error("GitHub is busy");
+        comments.push(body);
+      },
       reviewPullRequest: async () => [],
       getDefaultBranch: async () => "beta",
       getPullRequest: async () => ({
@@ -597,6 +600,12 @@ describe("Worker provider fallback", () => {
     assert.equal(status, "succeeded");
     assert.match(comments[1] ?? "", /gpt-6-luna.*Claude is unavailable \(rate_limit\)/);
     assert.match(comments.at(-1) ?? "", /Provider: `codex`[\s\S]*Model: `gpt-6-luna`/);
+  });
+
+  it("still retries when the progress comment cannot be updated", async () => {
+    const { models, status } = await process(undefined, true);
+    assert.deepEqual(models, ["claude-opus-5-6", "gpt-6-luna"]);
+    assert.equal(status, "succeeded");
   });
 
   it("fails visibly instead of replacing an explicitly requested model", async () => {

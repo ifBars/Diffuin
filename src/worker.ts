@@ -153,7 +153,8 @@ export class Worker {
         if (!(error instanceof ProviderUnavailableError) || !route.fallback) throw error;
         console.warn(`Job ${job.id}: ${error.message}; retrying with ${route.fallback.model}`);
         route = { ...route.fallback, reason: `${error.message}; ${route.fallback.reason}` };
-        await this.github.updateComment(job, statusCommentId, startedStatus(job, route));
+        // A failed progress update must not stop the retry.
+        await this.github.updateComment(job, statusCommentId, startedStatus(job, route)).catch(() => undefined);
         result = await runAgent(route);
       }
       assertNoSecrets(result.finalResponse);

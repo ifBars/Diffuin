@@ -60,6 +60,8 @@ export class ClaudeClient implements CodexPort {
             CLAUDE_CONFIG_DIR: configDir,
             CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
             CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
+            CLAUDE_CODE_DISABLE_CLAUDE_MDS: "1",
+            CLAUDE_CODE_DISABLE_FILE_MENTIONS: "1",
             MAX_MCP_OUTPUT_TOKENS: "60000",
           }),
         },
@@ -123,6 +125,8 @@ export function buildClaudeOptions(
     },
     // The checkout may be a contributor's branch: never load its settings, hooks, MCP servers, or CLAUDE.md.
     settingSources: [],
+    // Issue and PR text can contain "@/path", which would attach that file without passing the guard.
+    verbatimPrompts: true,
     strictMcpConfig: true,
     mcpServers: {
       diffuin_git: createGitToolServer(workingDirectory),

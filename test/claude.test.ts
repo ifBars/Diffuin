@@ -42,6 +42,7 @@ describe("ClaudeClient", () => {
     assert.equal(options?.env?.CLAUDE_CODE_OAUTH_TOKEN, "test-token");
     assert.equal(options?.env?.CLAUDE_CONFIG_DIR, join(directory, "claude-home"));
     assert.equal(options?.env?.GITHUB_WEBHOOK_SECRET, undefined);
+    assert.equal(options?.env?.CLAUDE_CODE_DISABLE_FILE_MENTIONS, "1");
   });
 
   it("isolates the run from checkout settings and guards every tool call", async () => {
@@ -54,6 +55,7 @@ describe("ClaudeClient", () => {
     });
     assert.deepEqual(options.settingSources, []);
     assert.equal(options.strictMcpConfig, true);
+    assert.equal(options.verbatimPrompts, true);
     assert.equal(options.permissionMode, "dontAsk");
     assert.equal(options.effort, "low");
     assert.ok(!(options.tools as string[]).includes("Bash"));

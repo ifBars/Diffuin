@@ -101,7 +101,7 @@ export function routeExecution(
   return {
     mode: codexRoute.mode,
     model,
-    reasoningEffort: claudeEffort(job, codexRoute.reasoningEffort, quick, config),
+    reasoningEffort: claudeEffort(job, codexRoute.reasoningEffort, quick),
     reason: quick ? `speed-prioritized review; ${codexRoute.reason}` : codexRoute.reason,
     provider: "claude",
     ...(job.requestedModel ? {} : { fallback: codexRoute }),
@@ -112,9 +112,8 @@ function claudeEffort(
   job: Job,
   routed: ReasoningEffort,
   quick: boolean,
-  config: RoutingConfig,
 ): ReasoningEffort {
-  if (job.requestedReasoningEffort || !config.autoReasoningRouting) return routed === "minimal" ? "low" : routed;
+  if (job.requestedReasoningEffort) return routed === "minimal" ? "low" : routed;
   if (quick) return "medium";
   return routed === "max" ? "xhigh" : routed;
 }

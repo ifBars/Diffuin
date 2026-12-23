@@ -413,8 +413,8 @@ After the service is running, open its shell and run:
 codex login --device-auth
 ```
 
-For Claude, add `CLAUDE_CODE_OAUTH_TOKEN` to the runtime secrets instead; no
-shell login is needed.
+For Claude, add `CLAUDE_CODE_OAUTH_TOKEN` to the runtime secrets. Claude needs no
+shell login, but the Codex fallback and issue triage still need the login above.
 
 Complete the displayed device flow in your browser. The `/data` volume must
 persist across deployments so Codex can refresh its login, retain the reference

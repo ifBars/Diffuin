@@ -26,7 +26,10 @@ runtime configuration, SQLite, and Codex state. Protect those storage locations.
 Claude runs without a shell, web access, or settings loaded from the checkout. A
 hook checks every tool call after resolving symlinks: reads are limited to the
 checkout and approved reference roots, and writes to the checkout outside `.git`.
-A read-only git tool supplies diffs. The Claude process receives its own
+Prompts are delivered verbatim, so an `@/path` in an issue or pull request cannot
+attach a file. A read-only git tool supplies diffs. The session-scoped GitHub read
+broker can additionally return files from the job's permitted repositories, and the
+optional AssetRipper broker returns data from its configured corpus. The Claude process receives its own
 credential, but no tool can read its environment. It never receives the GitHub App
 installation token.
 

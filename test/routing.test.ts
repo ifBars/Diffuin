@@ -324,6 +324,8 @@ describe("Claude routing", () => {
     assert.equal(route.reasoningEffort, "xhigh");
     assert.equal(route.fallback?.model, "gpt-6.3-astra");
     assert.equal(route.fallback?.reasoningEffort, "max");
+    const fixed = routeExecution(job, pullRequest(), pullRequest(), { ...withClaude, autoReasoningRouting: false });
+    assert.equal(fixed.reasoningEffort, "xhigh");
     const explicit = routeExecution({ ...job, requestedReasoningEffort: "max" }, large, large, withClaude);
     assert.equal(explicit.reasoningEffort, "max");
   });

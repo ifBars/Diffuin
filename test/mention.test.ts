@@ -42,6 +42,10 @@ describe("parseMention", () => {
       assert.equal(command?.requestedReasoningEffort, "high", text);
       assert.equal(command?.task, "check the locking", text);
     }
+    assert.equal(
+      parseMention("@Diffuin answer -- Explain \u2014model=sonnet", "Diffuin")?.task,
+      "Explain \u2014model=sonnet",
+    );
     const prose = "\u2014 look at the model \u2014 is it right?";
     assert.equal(parseMention(`@Diffuin ${prose}`, "Diffuin")?.task, prose);
   });
