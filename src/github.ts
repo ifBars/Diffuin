@@ -1,5 +1,6 @@
 import { App, Octokit } from "octokit";
 import { canWrite } from "./mention.js";
+import type { InlineComment } from "./review.js";
 import { issueTemplatePath, templateReminder } from "./issue-template.js";
 import type {
   GitHubPort,
@@ -70,17 +71,22 @@ export class GitHubClient implements GitHubPort, GitHubReadSource {
 
   async reviewPullRequest(
     request: WorkRequest,
-    body: string,
-    comments: Array<{ path: string; line: number; body: string }>,
+    commitSha: string,
+    comments: InlineComment[],
   ): Promise<number[]> {
     const octokit = await this.installation(request);
     const response = await octokit.rest.pulls.createReview({
       owner: request.owner,
       repo: request.repo,
       pull_number: request.issueNumber,
+      // The lines were checked against this commit, and the head can move during a run.
+      commit_id: commitSha,
       event: "COMMENT",
-      body,
-      comments: comments.map((comment) => ({ ...comment, side: "RIGHT" as const })),
+      comments: comments.map(({ startLine, ...comment }) => ({
+        ...comment,
+        side: "RIGHT" as const,
+        ...(startLine ? { start_line: startLine, start_side: "RIGHT" as const } : {}),
+      })),
     });
     const delivered = await octokit.paginate(octokit.rest.pulls.listCommentsForReview, {
       owner: request.owner,
@@ -189,7 +195,7 @@ export class GitHubClient implements GitHubPort, GitHubReadSource {
       repo: request.repo,
       pull_number: request.issueNumber,
       per_page: 100,
-    }, (page) => page.data.map((file) => file.filename));
+    }, (page) => page.data.map(({ filename, patch }) => ({ filename, patch })));
     return {
       baseBranch: response.data.base.ref,
       author: response.data.user?.login ?? "",
@@ -202,7 +208,8 @@ export class GitHubClient implements GitHubPort, GitHubReadSource {
       additions: response.data.additions,
       deletions: response.data.deletions,
       changedFiles: response.data.changed_files,
-      files,
+      files: files.map((file) => file.filename),
+      patches: Object.fromEntries(files.flatMap((file) => file.patch ? [[file.filename, file.patch]] : [])),
       comments: await this.getConversation(request),
     };
   }

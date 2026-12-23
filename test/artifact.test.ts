@@ -31,13 +31,14 @@ describe("Diffuin artifacts", () => {
     const rendered = renderArtifact(
       artifact,
       { mode: "review", model: "gpt-5.6-luna", reasoningEffort: "high", reason: "ordinary pull request" },
-      { threadId: "thread", elapsedSeconds: 12 },
+      { elapsedSeconds: 192, review: { inline: true } },
     );
-    assert.match(rendered.body, /## Diffuin review/);
-    assert.match(rendered.body, /1 P1/);
+    assert.match(rendered.body, /^> \[!IMPORTANT\]\n> 🟠 \*\*Changes recommended · 1 major\*\*/);
+    assert.match(rendered.body, /🟠 \*\*Client can mutate server state\*\* · `S1API\/Networking\/Example\.cs:42`/);
+    assert.doesNotMatch(rendered.body, /writes authoritative state/);
     assert.equal(rendered.inlineComments[0]?.line, 42);
     assert.match(rendered.inlineComments[0]?.body ?? "", /Recommended change/);
-    assert.ok(rendered.body.endsWith("Verify findings and plans against the current source and runtime."));
+    assert.match(rendered.body, /<sub>🤖 `gpt-5\.6-luna` · high reasoning · 3m 12s · AI-generated.*<\/sub>$/);
   });
 
   it("rejects more than six findings instead of truncating Markdown", () => {
@@ -60,7 +61,7 @@ describe("Diffuin artifacts", () => {
     const rendered = renderArtifact(
       artifact,
       { mode: "review", model: "gpt-5.6-luna", reasoningEffort: "high", reason: "ordinary pull request" },
-      { threadId: "thread", elapsedSeconds: 1 },
+      { elapsedSeconds: 1, review: { inline: true } },
     );
     assert.equal(rendered.inlineComments.length, 0);
     assert.match(rendered.body, /The cleanup owner is not established/);
@@ -81,7 +82,7 @@ describe("Diffuin artifacts", () => {
     const rendered = renderArtifact(
       artifact,
       { mode: "plan", model: "gpt-5.6-terra", reasoningEffort: "xhigh", reason: "source-backed issue plan" },
-      { threadId: "thread", elapsedSeconds: 1, includeImplementationAction: true },
+      { elapsedSeconds: 1, includeImplementationAction: true },
     );
 
     assert.match(rendered.body, /<summary>Evidence and validation<\/summary>/);
@@ -108,7 +109,7 @@ describe("Diffuin artifacts", () => {
     const rendered = renderArtifact(
       artifact,
       { mode: "investigate", model: "gpt-5.6-luna", reasoningEffort: "xhigh", reason: "non-trivial source-backed investigation" },
-      { threadId: "thread", elapsedSeconds: 1, includeImplementationAction: true },
+      { elapsedSeconds: 1, includeImplementationAction: true },
     );
     assert.match(rendered.body, /## Issue investigation/);
     assert.match(rendered.body, /\*\*Confidence:\*\*/);

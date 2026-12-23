@@ -1,3 +1,5 @@
+import type { InlineComment } from "./review.js";
+
 export type TriggerKind = "issue" | "pull_request";
 export type TaskMode = "auto" | "review" | "investigate" | "plan" | "implement" | "answer";
 export type ReasoningEffort = "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
@@ -107,6 +109,8 @@ export interface PullRequestContext extends IssueContext {
   deletions: number;
   changedFiles: number;
   files: string[];
+  /** Unified diff by file path. GitHub leaves out binary and very large files. */
+  patches?: Record<string, string>;
 }
 
 export interface PullRequestReviewContext {
@@ -212,8 +216,8 @@ export interface GitHubPort {
   updateComment(request: WorkRequest, commentId: number, body: string): Promise<void>;
   reviewPullRequest(
     request: WorkRequest,
-    body: string,
-    comments: Array<{ path: string; line: number; body: string }>,
+    commitSha: string,
+    comments: InlineComment[],
   ): Promise<number[]>;
   getDefaultBranch(request: WorkRequest): Promise<string>;
   hasBranch?(request: WorkRequest, branch: string): Promise<boolean>;

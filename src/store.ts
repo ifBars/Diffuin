@@ -330,8 +330,7 @@ export class JobStore {
     `).run(job.id, job.repositoryId, job.issueNumber, JSON.stringify(artifact), new Date().toISOString());
   }
 
-  recordDeliveredFindings(jobId: string, artifact: DiffuinArtifact, externalCommentIds: readonly number[]): void {
-    const findings = artifact.findings.filter((finding) => finding.path && finding.line > 0);
+  recordDeliveredFindings(jobId: string, findings: DiffuinArtifact["findings"], externalCommentIds: readonly number[]): void {
     const insert = this.database.prepare(`
       INSERT OR IGNORE INTO delivered_findings (
         id, job_id, external_comment_id, severity, title, path, line, body, recommendation,
