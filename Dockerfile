@@ -3,6 +3,8 @@ WORKDIR /app
 RUN apt-get update \
     && apt-get install -y --no-install-recommends g++ make python3 \
     && rm -rf /var/lib/apt/lists/*
+# Native packages need real Node: without it, Bun runs the latest node-gyp itself, which breaks.
+COPY --from=node:24-trixie-slim /usr/local/bin/node /usr/local/bin/node
 COPY package.json bun.lock ./
 RUN bun install --frozen-lockfile
 COPY tsconfig.json ./
