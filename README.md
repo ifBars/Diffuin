@@ -366,8 +366,10 @@ persistent `/data/codex-home` volume. Treat that volume like a password.
 
 To run Claude, use `claude setup-token` on a computer with a browser and put the
 printed token in `CLAUDE_CODE_OAUTH_TOKEN`. It lasts one year and is shown once.
-Claude Code runs as a separate process, so give the container at least 1 GB of
-memory.
+Claude Code runs as a separate process. In local testing it peaked at about
+250 MB on a 300-file pull request, on top of roughly 130 MB for Diffuin itself.
+A job interrupted by a restart is retried once, so one that exhausts memory cannot
+loop.
 
 The Docker image downloads the pinned Spark 0.9.1 Linux release and verifies its
 published SHA-256 before installation. It reserves `/data/spark-data` as

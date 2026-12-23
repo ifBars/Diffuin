@@ -615,3 +615,28 @@ describe("Worker provider fallback", () => {
     assert.match(comments.at(-1) ?? "", /Claude is unavailable \(rate_limit\)/);
   });
 });
+
+describe("Worker restart recovery", () => {
+  it("tells the requester when it gives up, and starts even if that comment fails", async () => {
+    const comments: number[] = [];
+    let worker: Worker | undefined;
+    const unused = {} as never;
+    worker = new Worker(
+      { jobPollIntervalMs: 1 } as unknown as Config,
+      {
+        recoverInterrupted: () => [{ ...job, commentKind: "triage", issueNumber: 1 }, job, { ...job, issueNumber: 13 }],
+        claimNext: () => { worker?.stop(); return null; },
+      } as unknown as JobStore,
+      {
+        comment: async (request: Job, body: string) => {
+          assert.match(body, /restarted twice/);
+          comments.push(request.issueNumber);
+          throw new Error("GitHub is busy");
+        },
+      } as unknown as GitHubPort,
+      unused, unused, unused, unused, unused,
+    );
+    await worker.start();
+    assert.deepEqual(comments, [12, 13]);
+  });
+});

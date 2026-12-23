@@ -39,7 +39,13 @@ export class Worker {
   ) {}
 
   async start(): Promise<void> {
-    this.store.recoverInterrupted();
+    for (const job of this.store.recoverInterrupted()) {
+      if (job.commentKind === "triage") continue;
+      await this.github.comment(
+        job,
+        "I restarted twice while working on this request, so I stopped. Try again with a narrower request.",
+      ).catch(() => undefined);
+    }
     while (!this.stopped) {
       const job = this.store.claimNext();
       if (!job) {

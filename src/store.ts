@@ -147,6 +147,7 @@ export class JobStore {
     this.ensureColumn("requested_reasoning_effort", "TEXT");
     this.ensureColumn("close_issue_on_merge", "INTEGER NOT NULL DEFAULT 0");
     this.ensureColumn("comment_kind", "TEXT NOT NULL DEFAULT 'issue'");
+    this.ensureColumn("interruptions", "INTEGER NOT NULL DEFAULT 0");
     this.ensureTableColumn("run_artifacts", "provider", "TEXT");
     this.ensureTableColumn("run_artifacts", "model", "TEXT");
     this.ensureTableColumn("run_artifacts", "reasoning_effort", "TEXT");
@@ -438,10 +439,24 @@ export class JobStore {
     return row ? mapRow(row) : null;
   }
 
-  recoverInterrupted(): number {
-    return this.database.prepare(
-      "UPDATE jobs SET status = 'queued', updated_at = ? WHERE status = 'running'",
-    ).run(new Date().toISOString()).changes;
+  /**
+   * Requeues jobs a restart interrupted, once each. Returns the jobs given up on after a second
+   * interruption, so a job that crashes the process cannot restart it forever.
+   */
+  recoverInterrupted(): Job[] {
+    return this.database.transaction(() => {
+      const now = new Date().toISOString();
+      const abandoned = this.database.prepare(
+        "SELECT id FROM jobs WHERE status = 'running' AND interruptions >= 1",
+      ).all() as Array<{ id: string }>;
+      for (const { id } of abandoned) {
+        this.finish(id, "failed", "Interrupted twice by a restart");
+      }
+      this.database.prepare(
+        "UPDATE jobs SET status = 'queued', interruptions = interruptions + 1, updated_at = ? WHERE status = 'running'",
+      ).run(now);
+      return abandoned.flatMap(({ id }) => this.get(id) ?? []);
+    })();
   }
 
   close(): void {

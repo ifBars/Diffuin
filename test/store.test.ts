@@ -35,6 +35,20 @@ const request: WorkRequest = {
 };
 
 describe("JobStore", () => {
+  it("retries an interrupted job once, then gives up", () => {
+    const directory = mkdtempSync(join(tmpdir(), "diffuin-test-"));
+    directories.push(directory);
+    const store = new JobStore(join(directory, "jobs.sqlite"));
+    const id = store.enqueue(request)!.id;
+    assert.equal(store.claimNext()?.id, id);
+    assert.deepEqual(store.recoverInterrupted(), []);
+    assert.equal(store.claimNext()?.id, id);
+    assert.deepEqual(store.recoverInterrupted().map((job) => [job.id, job.status]), [[id, "failed"]]);
+    assert.equal(store.claimNext(), null);
+    assert.deepEqual(store.recoverInterrupted(), []);
+    store.close();
+  });
+
   it("retains an unpublished patch with its source and response across restart", () => {
     const directory = mkdtempSync(join(tmpdir(), "diffuin-test-"));
     directories.push(directory);
