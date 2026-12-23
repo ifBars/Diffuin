@@ -47,7 +47,7 @@ COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 COPY --from=build /app/skills ./skills
 COPY --from=spark /usr/local/bin/spark /usr/local/bin/spark
-RUN mkdir -p /data/codex-home /data/spark-data /data/workspaces \
+RUN mkdir -p /data/claude-home /data/codex-home /data/spark-data /data/workspaces \
     && chown -R node:node /app /data \
     && spark --version
 USER node

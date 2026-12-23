@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { ProviderUnavailableError } from "../src/claude.js";
 import { Worker } from "../src/worker.js";
 import type { Config } from "../src/config.js";
 import type { AssetRipperReadBrokerPort, CodexPort, GitHubPort, GitHubReadBrokerPort, Job } from "../src/types.js";
@@ -527,5 +528,81 @@ describe("Worker review delivery", () => {
     assert.match(finalComment, /## Issue investigation/);
     assert.match(finalComment, /<!-- diffuin:implement-plan -->/);
     assert.match(finalComment, /- \[ \] Create a pull request to implement this plan/);
+  });
+});
+
+describe("Worker provider fallback", () => {
+  async function process(requestedModel?: string) {
+    const models: string[] = [];
+    const comments: string[] = [];
+    let status = "";
+    let openSessions = 0;
+    const github = {
+      getActorPermission: async () => "write",
+      addReaction: async () => undefined,
+      comment: async (_request: unknown, body: string) => { comments.push(body); return 5; },
+      updateComment: async (_request: unknown, _id: number, body: string) => { comments.push(body); },
+      reviewPullRequest: async () => [],
+      getDefaultBranch: async () => "beta",
+      getPullRequest: async () => ({
+        title: "Small fix", body: "", baseBranch: "beta", headBranch: "fix", headSha: "abc",
+        headRepository: "ifBars/S1API", additions: 1, deletions: 1, changedFiles: 1, files: ["a.md"],
+      }),
+      getInstallationToken: async () => "token",
+    } as unknown as GitHubPort;
+    const harness: CodexPort = {
+      run: async (_directory, _prompt, options) => {
+        models.push(options.model);
+        assert.equal(openSessions, 1);
+        if (options.model.startsWith("claude")) throw new ProviderUnavailableError("rate_limit");
+        return { finalResponse: response, threadId: "thread", provider: "codex" };
+      },
+    };
+    await new Worker(
+      {
+        allowedRepositories: new Set(["ifbars/s1api"]),
+        codexModel: "gpt-6-luna", allowedCodexModels: new Set(["gpt-6-luna"]), sparkModels: new Set<string>(),
+        codexReasoningEffort: "max", sparkReasoningEffort: "medium", autoReasoningRouting: true,
+        routingAdvisorEnabled: false,
+        claude: { preferred: true, model: "claude-opus-5-6", models: new Set(["claude-opus-5-6"]), credentials: {}, timeoutMs: 1 },
+      } as unknown as Config,
+      { finish: (_id: string, value: string) => { status = value; } } as unknown as JobStore,
+      github,
+      harness,
+      {
+        prepare: async () => ({ path: "C:/temp/work", branch: "b", remoteUrl: "", comparisonReference: "refs/diffuin/base" }),
+        readRepositoryGuidance: async () => [],
+        currentRevision: async () => "abc",
+        hasChanges: async () => false,
+        cleanup: async () => undefined,
+      } as unknown as GitWorkspace,
+      new ScheduleOneAgentProfile({
+        prepare: async () => ({ skillPath: "C:/skills/schedule-one-modding", warnings: [] }),
+      } as unknown as ScheduleOneReferenceWorkspace),
+      {
+        openSession: () => {
+          openSessions += 1;
+          return { url: "http://127.0.0.1:1/mcp", token: "t", repositories: [], close: () => { openSessions -= 1; } };
+        },
+      },
+      assetRipperReadBroker,
+    ).process({ ...job, ...(requestedModel ? { requestedModel } : {}) });
+    assert.equal(openSessions, 0);
+    return { models, comments, status };
+  }
+
+  it("retries on Codex and reports the model that actually answered", async () => {
+    const { models, comments, status } = await process();
+    assert.deepEqual(models, ["claude-opus-5-6", "gpt-6-luna"]);
+    assert.equal(status, "succeeded");
+    assert.match(comments[1] ?? "", /gpt-6-luna.*Claude is unavailable \(rate_limit\)/);
+    assert.match(comments.at(-1) ?? "", /Provider: `codex`[\s\S]*Model: `gpt-6-luna`/);
+  });
+
+  it("fails visibly instead of replacing an explicitly requested model", async () => {
+    const { models, comments, status } = await process("claude-opus-5-6");
+    assert.deepEqual(models, ["claude-opus-5-6"]);
+    assert.equal(status, "failed");
+    assert.match(comments.at(-1) ?? "", /Claude is unavailable \(rate_limit\)/);
   });
 });

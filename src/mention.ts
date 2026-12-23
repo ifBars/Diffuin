@@ -1,3 +1,4 @@
+import { resolveModelAlias } from "./models.js";
 import type { MentionCommand, ReasoningEffort, TaskMode } from "./types.js";
 
 const MODES = new Set<TaskMode>(["review", "investigate", "plan", "implement", "answer"]);
@@ -14,7 +15,9 @@ export function parseMention(body: string, handle: string): MentionCommand | nul
     return null;
   }
 
-  const [first = "", ...remaining] = commandText.split(/\s+/);
+  // Phone keyboards turn "--model" into an em or en dash.
+  const [first = "", ...remaining] = commandText.split(/\s+/)
+    .map((token) => token.replace(/^[—–]-?(?=(?:model|effort)(?:=|$))/, "--"));
   const normalizedMode = first.toLowerCase() as TaskMode;
   const hasExplicitSyntax = remaining.some((token) => token === "--" || token.startsWith("--"));
   if (MODES.has(normalizedMode) && (remaining.length === 0 || hasExplicitSyntax)) {
@@ -36,9 +39,9 @@ function parseExplicitCommand(mode: TaskMode, tokens: string[]): MentionCommand 
     if (token === "--model" || token.startsWith("--model=")) {
       const parsed = optionValue(token, tokens[index + 1]);
       if (!parsed.value || !/^[A-Za-z0-9._-]+$/.test(parsed.value)) {
-        return invalid(mode, "--model requires a model identifier such as gpt-6-luna");
+        return invalid(mode, "--model requires a model identifier such as opus, sonnet, sol, or claude-opus-5-6");
       }
-      requestedModel = parsed.value;
+      requestedModel = resolveModelAlias(parsed.value);
       index += parsed.consumed;
       continue;
     }

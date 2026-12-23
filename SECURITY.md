@@ -23,6 +23,13 @@ arbitrary comments, assignees, file access, or wider capability access.
 Private policy and classification artifacts remain in operator-controlled
 runtime configuration, SQLite, and Codex state. Protect those storage locations.
 
+Claude runs without a shell, web access, or settings loaded from the checkout. A
+hook checks every tool call after resolving symlinks: reads are limited to the
+checkout and approved reference roots, and writes to the checkout outside `.git`.
+A read-only git tool supplies diffs. The Claude process receives its own
+credential, but no tool can read its environment. It never receives the GitHub App
+installation token.
+
 Codex receives a fresh checkout with network access disabled and no GitHub App
 token in its environment. Spark receives the same checkout, explicit read roots,
 structured-output contract, and only short-lived broker credentials; it never
@@ -39,12 +46,12 @@ commits or publishes anything. Changes are always delivered through a pull
 request.
 
 The CodeArchiver URL is an operator-controlled trust input and is refreshed by
-the worker before Codex starts. AssetRipper exports must be mounted read-only
+the worker before the agent starts. AssetRipper exports must be mounted read-only
 and must never be copied into the image, target checkout, or published output.
 
 This is defense in depth, not a security boundary suitable for arbitrary
-untrusted code. ChatGPT-managed Codex authentication is an advanced trusted
-runner configuration. Do not install a subscription-authenticated deployment
+untrusted code. ChatGPT-managed Codex authentication and Claude subscription
+tokens are advanced trusted runner configurations. Do not install a subscription-authenticated deployment
 on arbitrary public repositories or allow untrusted users to trigger it.
 
 Spark's `cmd.exec` tool is not an OS sandbox. Diffuin therefore leaves it

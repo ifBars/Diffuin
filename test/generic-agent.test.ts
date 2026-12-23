@@ -64,7 +64,7 @@ async function execute(options: {
   } as unknown as JobStore;
   const config = {
     handle: "Diffuin", allowedRepositories: new Set(["octo/repo"]), autoReasoningRouting: false,
-    codexModel: "gpt-6.1-sol", codexReasoningEffort: "high", sparkModels: new Set(),
+    codexModel: "gpt-6.2-sol", codexReasoningEffort: "high", sparkModels: new Set(),
   } as unknown as Config;
   await new Worker(config, store, github, {
     run: async (_directory, prompt, options) => {

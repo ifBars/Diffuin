@@ -31,7 +31,7 @@ connector event
   -> connector authorization and context
   -> repository workspace
   -> agent profile and session capabilities
-  -> Codex or Spark harness
+  -> Claude, Codex, or Spark harness
   -> structured artifact and proposed actions
   -> connector delivery
   -> attributable feedback and outcome evidence

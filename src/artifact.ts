@@ -196,7 +196,7 @@ function renderMetadata(
   metadata: { threadId: string; elapsedSeconds: number; provider?: HarnessProvider },
 ): string {
   const provider = metadata.provider ?? "codex";
-  const runLabel = provider === "spark" ? "Spark run" : "Codex thread";
+  const runLabel = { claude: "Claude session", codex: "Codex thread", spark: "Spark run" }[provider];
   return `<details>\n<summary>Diffuin run details</summary>\n\n- Provider: \`${provider}\`\n- Model: \`${route.model}\`\n- Reasoning: \`${route.reasoningEffort}\` (${route.reason})\n- Elapsed: ${metadata.elapsedSeconds}s\n- ${runLabel}: \`${metadata.threadId}\`\n\n</details>`;
 }
 

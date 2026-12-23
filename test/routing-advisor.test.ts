@@ -6,7 +6,7 @@ import type { ExecutionRoute } from "../src/routing.js";
 import type { IssueContext, Job, PullRequestContext } from "../src/types.js";
 
 const config = {
-  allowedCodexModels: new Set(["gpt-6-luna", "gpt-6.1-sol", "gpt-6-astra", "gpt-5.3-codex-spark"]),
+  allowedCodexModels: new Set(["gpt-6-luna", "gpt-6.2-sol", "gpt-6.3-astra", "gpt-5.3-codex-spark"]),
   dataDir: "C:/data",
   routingAdvisorModel: "gpt-6-luna",
   routingAdvisorTimeoutMs: 30_000,
@@ -52,7 +52,7 @@ const pullRequest: PullRequestContext = {
 };
 const baseline: ExecutionRoute = {
   mode: "review",
-  model: "gpt-6.1-sol",
+  model: "gpt-6.2-sol",
   reasoningEffort: "high",
   reason: "ordinary pull request",
 };
@@ -66,10 +66,10 @@ describe("CodexRoutingAdvisor", () => {
       assert.doesNotMatch(prompt, /secret|token/i);
       assert.deepEqual(
         (outputSchema as { properties: { model: { enum: string[] } } }).properties.model.enum,
-        [...config.allowedCodexModels].filter((model) => model !== "gpt-6-astra").sort(),
+        [...config.allowedCodexModels].filter((model) => model !== "gpt-6.3-astra").sort(),
       );
       return JSON.stringify({
-        model: "gpt-6.1-sol",
+        model: "gpt-6.2-sol",
         reasoningEffort: "high",
         confidence: "high",
         reasonCode: "risk",
@@ -79,7 +79,7 @@ describe("CodexRoutingAdvisor", () => {
     const route = await advisor.advise(job, issue, pullRequest, baseline);
     assert.deepEqual(route, {
       mode: "review",
-      model: "gpt-6.1-sol",
+      model: "gpt-6.2-sol",
       reasoningEffort: "high",
       reason: "Luna advisor: risk (high); baseline ordinary pull request",
     });
@@ -136,7 +136,7 @@ describe("CodexRoutingAdvisor", () => {
 
   it("rejects Astra for ordinary work even with high-confidence max-effort advice", async () => {
     const advisor = new CodexRoutingAdvisor(config, async () => JSON.stringify({
-      model: "gpt-6-astra",
+      model: "gpt-6.3-astra",
       reasoningEffort: "max",
       confidence: "high",
       reasonCode: "risk",
@@ -149,7 +149,7 @@ describe("shouldConsultRoutingAdvisor", () => {
   it("consults only ambiguous deterministic routes", () => {
     assert.equal(shouldConsultRoutingAdvisor(job, baseline), true);
     assert.equal(
-      shouldConsultRoutingAdvisor({ ...job, requestedModel: "gpt-6-astra" }, baseline),
+      shouldConsultRoutingAdvisor({ ...job, requestedModel: "gpt-6.3-astra" }, baseline),
       false,
     );
     assert.equal(

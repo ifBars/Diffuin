@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { ClaudeClient } from "./claude.js";
 import { CodexClient } from "./codex.js";
 import { ModelRoutedHarness } from "./harness.js";
 import { AssetRipperReadBroker } from "./assetripper-read-broker.js";
@@ -31,6 +32,12 @@ const codex = new ModelRoutedHarness(
     config.sparkAllowUnsandboxedCommands,
   ),
   config.sparkModels,
+  config.claude
+    ? {
+      client: new ClaudeClient(config.dataDir, config.claude.credentials, config.claude.timeoutMs),
+      models: config.claude.models,
+    }
+    : undefined,
 );
 const profile = config.agentProfile === "schedule-one"
   ? new ScheduleOneAgentProfile(new ScheduleOneReferenceWorkspace(
@@ -62,6 +69,9 @@ const server = createDiffuinServer(config, store, github);
 
 server.listen(config.port, "0.0.0.0", () => {
   console.log(`Diffuin listening on port ${config.port}`);
+  console.log(config.claude
+    ? `Claude is configured; preferred provider: ${config.claude.preferred ? "claude" : "codex"}`
+    : "Claude has no credentials; using Codex");
 });
 
 void worker.start().catch((error: unknown) => {

@@ -1,17 +1,17 @@
 import { artifactOutputSchema, parseArtifact, renderArtifact, renderInlineFallback } from "./artifact.js";
+import { ProviderUnavailableError } from "./claude.js";
 import type { Config } from "./config.js";
 import { buildPrompt } from "./prompt.js";
-import { routeExecution } from "./routing.js";
+import { routeExecution, type ExecutionRoute } from "./routing.js";
 import type { RoutingAdvisorPort } from "./routing-advisor.js";
 import { assertNoSecrets } from "./secrets.js";
 import type {
   AssetRipperReadBrokerPort,
-  AssetRipperReadSession,
   AgentProfilePort,
   CodexPort,
+  CodexResult,
   GitHubPort,
   GitHubReadBrokerPort,
-  GitHubReadSession,
   Job,
   PullRequestContext,
   PullRequestReviewContext,
@@ -67,8 +67,8 @@ export class Worker {
       return;
     }
     let workspacePath: string | null = null;
-    let githubReadSession: GitHubReadSession | null = null;
-    let assetRipperReadSession: AssetRipperReadSession | undefined;
+    const readSessions: Array<{ close(): void }> = [];
+    const closeReadSessions = () => readSessions.splice(0).forEach((session) => session.close());
     let statusCommentId: number | null = null;
     let publishedCommit: string | null = null;
     const startedAt = Date.now();
@@ -78,11 +78,10 @@ export class Worker {
       const issue = pullRequest ?? await this.github.getIssue(job);
       await this.syncFindingFeedback(job);
       const baselineRoute = routeExecution(job, issue, pullRequest, this.config);
-      const route = await this.advisedRoute(job, issue, pullRequest, baselineRoute);
+      let route = await this.advisedRoute(job, issue, pullRequest, baselineRoute);
       statusCommentId = await this.github.comment(
         job,
-        `I'm ${presentParticiple(route.mode)} this ${job.kind === "pull_request" ? "pull request" : "issue"}.\n\n` +
-        `<sub>Model: \`${route.model}\` · Reasoning: \`${route.reasoningEffort}\` (${route.reason})</sub>`,
+        startedStatus(job, route),
       );
 
       const defaultBranch = await this.github.getDefaultBranch(job);
@@ -111,36 +110,52 @@ export class Worker {
         token,
       );
       const profile = await this.profile.prepare(job);
-      githubReadSession = this.githubReadBroker.openSession(job, issue, repositoryGuidance, profile.referenceSnapshots);
       const projectMemories = this.store.listApplicableMemories?.(
         job,
         pullRequest?.files ?? [],
         route.mode !== "review",
       ) ?? [];
-      assetRipperReadSession = await this.assetRipperReadBroker.openSession(profile.assetRipperPath);
-      const result = await this.codex.run(
-        repository.path,
-        buildPrompt(
-          job,
-          issue,
-          pullRequest,
-          profile,
-          repository.comparisonReference,
-          route,
-          githubReadSession.repositories,
-          projectMemories,
-          review,
-          targetBranch,
-        ),
-        {
-          model: route.model,
-          reasoningEffort: route.reasoningEffort,
-          outputSchema: artifactOutputSchema,
-          readRoots: [...profile.readRoots],
-          githubReadSession,
-          ...(assetRipperReadSession ? { assetRipperReadSession } : {}),
-        },
-      );
+      const runAgent = async (selected: ExecutionRoute) => {
+        // A fallback run gets fresh sessions because the first ones may be close to expiring.
+        closeReadSessions();
+        const githubReadSession = this.githubReadBroker.openSession(job, issue, repositoryGuidance, profile.referenceSnapshots);
+        readSessions.push(githubReadSession);
+        const assetRipperReadSession = await this.assetRipperReadBroker.openSession(profile.assetRipperPath);
+        if (assetRipperReadSession) readSessions.push(assetRipperReadSession);
+        return this.codex.run(
+          repository.path,
+          buildPrompt(
+            job,
+            issue,
+            pullRequest,
+            profile,
+            repository.comparisonReference,
+            selected,
+            githubReadSession.repositories,
+            projectMemories,
+            review,
+            targetBranch,
+          ),
+          {
+            model: selected.model,
+            reasoningEffort: selected.reasoningEffort,
+            outputSchema: artifactOutputSchema,
+            readRoots: [...profile.readRoots],
+            githubReadSession,
+            ...(assetRipperReadSession ? { assetRipperReadSession } : {}),
+          },
+        );
+      };
+      let result: CodexResult;
+      try {
+        result = await runAgent(route);
+      } catch (error) {
+        if (!(error instanceof ProviderUnavailableError) || !route.fallback) throw error;
+        console.warn(`Job ${job.id}: ${error.message}; retrying with ${route.fallback.model}`);
+        route = { ...route.fallback, reason: `${error.message}; ${route.fallback.reason}` };
+        await this.github.updateComment(job, statusCommentId, startedStatus(job, route));
+        result = await runAgent(route);
+      }
       assertNoSecrets(result.finalResponse);
       const artifact = parseArtifact(result.finalResponse);
       this.store.saveArtifact?.(job, artifact, sourceSha, statusCommentId, {
@@ -254,8 +269,7 @@ export class Worker {
         `${publishedCommit ? `I pushed commit [\`${publishedCommit.slice(0, 7)}\`](https://github.com/${job.repository}/commit/${publishedCommit}), but couldn't complete delivery of the result.` : "I couldn't complete this request."}\n\n\`${escapeInline(message)}\``,
       ).catch(() => undefined);
     } finally {
-      githubReadSession?.close();
-      assetRipperReadSession?.close();
+      closeReadSessions();
       if (workspacePath) {
         await this.workspaces.cleanup(workspacePath).catch(() => undefined);
       }
@@ -372,6 +386,11 @@ function escapeInline(value: string): string {
 
 function delay(milliseconds: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, milliseconds));
+}
+
+function startedStatus(job: Job, route: ExecutionRoute): string {
+  return `I'm ${presentParticiple(route.mode)} this ${job.kind === "pull_request" ? "pull request" : "issue"}.\n\n` +
+    `<sub>Model: \`${route.model}\` · Reasoning: \`${route.reasoningEffort}\` (${route.reason})</sub>`;
 }
 
 function presentParticiple(mode: string): string {

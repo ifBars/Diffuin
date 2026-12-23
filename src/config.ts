@@ -1,6 +1,9 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { z } from "zod";
+import {
+  CLAUDE_DEFAULT_MODEL, CODEX_EFFICIENT_MODEL, DEFAULT_CLAUDE_MODELS, DEFAULT_CODEX_MODELS,
+} from "./models.js";
 import type { AgentProfileId, ReasoningEffort } from "./types.js";
 import { loadReferenceCatalog, type ReferenceSource } from "./reference-catalog.js";
 import { loadTriagePolicies, type TriagePolicy } from "./triage.js";
@@ -15,15 +18,21 @@ const schema = z.object({
   ALLOWED_REPOSITORIES: z.string().min(1),
   ISSUE_TRIAGE_POLICIES: z.string().optional(),
   DATA_DIR: z.string().default("./data"),
-  CODEX_MODEL: z.string().default("gpt-6-luna"),
-  CODEX_ALLOWED_MODELS: z.string().default("gpt-6-luna,gpt-6.1-sol,gpt-6-astra,gpt-5.3-codex-spark"),
+  PREFERRED_PROVIDER: z.enum(["claude", "codex"]).default("claude"),
+  CLAUDE_CODE_OAUTH_TOKEN: z.string().trim().optional(),
+  ANTHROPIC_API_KEY: z.string().trim().optional(),
+  CLAUDE_MODEL: z.string().min(1).default(CLAUDE_DEFAULT_MODEL),
+  CLAUDE_ALLOWED_MODELS: z.string().default(DEFAULT_CLAUDE_MODELS.join(",")),
+  CLAUDE_TIMEOUT_MS: z.coerce.number().int().min(1000).max(60 * 60 * 1000).default(30 * 60 * 1000),
+  CODEX_MODEL: z.string().default(CODEX_EFFICIENT_MODEL),
+  CODEX_ALLOWED_MODELS: z.string().default(DEFAULT_CODEX_MODELS.join(",")),
   CODEX_REASONING_EFFORT: z.enum(["minimal", "low", "medium", "high", "xhigh", "max"]).default("max"),
   CODEX_REASONING_ROUTING: z.enum(["true", "false"]).default("true").transform((value) => value === "true"),
   ROUTING_ADVISOR_ENABLED: z.enum(["true", "false"]).default("true").transform((value) => value === "true"),
-  ROUTING_ADVISOR_MODEL: z.string().min(1).default("gpt-6-luna"),
+  ROUTING_ADVISOR_MODEL: z.string().min(1).default(CODEX_EFFICIENT_MODEL),
   ROUTING_ADVISOR_TIMEOUT_MS: z.coerce.number().int().min(1000).max(2 * 60 * 1000).default(30_000),
   SPARK_COMMAND: z.string().min(1).default("spark"),
-  SPARK_MODELS: z.string().default("gpt-5.3-codex-spark"),
+  SPARK_MODELS: z.string().default(""),
   SPARK_REASONING_EFFORT: z.enum(["minimal", "low", "medium", "high", "xhigh", "max"]).default("medium"),
   SPARK_TIMEOUT_MS: z.coerce.number().int().min(1000).max(60 * 60 * 1000).default(30 * 60 * 1000),
   SPARK_ALLOW_UNSANDBOXED_COMMANDS: z.enum(["true", "false"]).default("false").transform((value) => value === "true"),
@@ -39,6 +48,14 @@ const schema = z.object({
   { message: "Set exactly one of GITHUB_PRIVATE_KEY_PATH or GITHUB_PRIVATE_KEY_BASE64" },
 );
 
+export interface ClaudeConfig {
+  preferred: boolean;
+  model: string;
+  models: ReadonlySet<string>;
+  credentials: Readonly<Record<string, string>>;
+  timeoutMs: number;
+}
+
 export interface Config {
   port: number;
   githubAppId: number;
@@ -48,6 +65,8 @@ export interface Config {
   allowedRepositories: ReadonlySet<string>;
   issueTriagePolicies?: ReadonlyMap<string, TriagePolicy>;
   dataDir: string;
+  /** Present only when Claude credentials are configured. */
+  claude?: ClaudeConfig | undefined;
   codexModel: string;
   allowedCodexModels: ReadonlySet<string>;
   codexReasoningEffort: ReasoningEffort;
@@ -83,6 +102,11 @@ export function loadConfig(environment: NodeJS.ProcessEnv = process.env): Config
   );
   for (const model of sparkModels) allowedCodexModels.add(model);
 
+  // The subscription token wins, so a leftover API key cannot silently switch to metered billing.
+  const claudeCredentials: Record<string, string> | undefined = parsed.CLAUDE_CODE_OAUTH_TOKEN
+    ? { CLAUDE_CODE_OAUTH_TOKEN: parsed.CLAUDE_CODE_OAUTH_TOKEN }
+    : parsed.ANTHROPIC_API_KEY ? { ANTHROPIC_API_KEY: parsed.ANTHROPIC_API_KEY } : undefined;
+
   return {
     port: parsed.PORT,
     githubAppId: parsed.GITHUB_APP_ID,
@@ -94,6 +118,16 @@ export function loadConfig(environment: NodeJS.ProcessEnv = process.env): Config
     allowedRepositories,
     issueTriagePolicies: loadTriagePolicies(parsed.ISSUE_TRIAGE_POLICIES, allowedRepositories),
     dataDir: resolve(parsed.DATA_DIR),
+    claude: claudeCredentials ? {
+      preferred: parsed.PREFERRED_PROVIDER === "claude",
+      model: parsed.CLAUDE_MODEL,
+      models: new Set([
+        parsed.CLAUDE_MODEL,
+        ...parsed.CLAUDE_ALLOWED_MODELS.split(",").map((value) => value.trim()).filter(Boolean),
+      ]),
+      credentials: claudeCredentials,
+      timeoutMs: parsed.CLAUDE_TIMEOUT_MS,
+    } : undefined,
     codexModel: parsed.CODEX_MODEL,
     allowedCodexModels,
     codexReasoningEffort: parsed.CODEX_REASONING_EFFORT,

@@ -1,7 +1,7 @@
 export type TriggerKind = "issue" | "pull_request";
 export type TaskMode = "auto" | "review" | "investigate" | "plan" | "implement" | "answer";
 export type ReasoningEffort = "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
-export type HarnessProvider = "codex" | "spark";
+export type HarnessProvider = "claude" | "codex" | "spark";
 export type AgentProfileId = "general" | "schedule-one";
 export type MemoryScope = "repository" | "path" | "user";
 export type MemoryKind = "fact" | "preference" | "precedent" | "warning";
