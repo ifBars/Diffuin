@@ -55,11 +55,12 @@ describe("private issue triage", () => {
     assert.throws(() => loadTriagePolicies(JSON.stringify({ "example/project": { ...policy, featureLabel: "BUG" } }), allowed));
   });
 
-  it("normalizes prefixes and adds only missing labels", () => {
+  it("uses labels instead of title prefixes and adds only missing labels", () => {
     const patch = triagePatch(issue, output, policy, labels)!;
-    assert.deepEqual(patch, { title: "[BUG] Adapter load crash", addLabels: ["bug", "storage", "Medium"] });
+    assert.deepEqual(patch, { title: "Adapter load crash", addLabels: ["bug", "storage", "Medium"] });
     assert.deepEqual(triagePatch({ ...issue, title: "[bug] [BUG] Adapter load crash", labels: patch.addLabels }, output, policy, labels),
-      { title: patch.title, addLabels: [] });
+      { title: "Adapter load crash", addLabels: [] });
+    assert.equal(triagePatch({ ...issue, title: "[BUG] " }, output, policy, labels)?.title, "[BUG] ");
   });
 
   it("preserves severity overrides and unrelated labels", () => {
@@ -76,7 +77,7 @@ describe("private issue triage", () => {
     assert.equal(triagePatch(issue, { ...output, confidence: "medium" }, policy, labels), null);
     assert.equal(triagePatch(issue, { ...output, kind: "other" }, policy, labels), null);
     assert.deepEqual(triagePatch({ ...issue, title: "Add export" }, { ...output, kind: "feature", severity: "none", topics: [] }, policy, labels),
-      { title: "[FEATURE] Add export", addLabels: ["enhancement"] });
+      { title: "Add export", addLabels: ["enhancement"] });
   });
 
   it("keeps classification isolated and skips stale reports", async () => {

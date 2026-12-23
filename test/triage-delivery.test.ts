@@ -58,6 +58,26 @@ describe("triage GitHub delivery", () => {
     await assert.rejects(client.applyIssueTriage(request, patch), /not assignable/);
   });
 
+  it("labels before retitling and keeps a title edited in between", async () => {
+    const client = new GitHubClient(1, "unused", "secret");
+    const current = { title: "[BUG] Problem", body: "original", state: "open", labels: [] as string[], assignees: [] };
+    const calls: string[] = [];
+    let onLabel = () => {};
+    const octokit = { rest: { issues: {
+      get: async () => ({ data: { ...current } }),
+      addLabels: async () => { calls.push("labels"); onLabel(); },
+      update: async (input: { title: string }) => { calls.push(input.title); },
+    } } };
+    Object.assign(client, { app: { getInstallationOctokit: async () => octokit } });
+    const patch = { title: "Problem", addLabels: ["bug"],
+      expected: { title: current.title, body: current.body, labels: [], assignees: [] } };
+    await client.applyIssueTriage(request, patch);
+    assert.deepEqual(calls.splice(0), ["labels", "Problem"]);
+    onLabel = () => { current.title = "Maintainer title"; };
+    await assert.rejects(client.applyIssueTriage(request, patch), /changed before delivery/);
+    assert.deepEqual(calls, ["labels"]);
+  });
+
   it("fetches only the configured issue form from the default branch", async () => {
     const client = new GitHubClient(1, "unused", "secret");
     const octokit = { rest: { repos: { getContent: async (input: { path: string; ref: string }) => {
