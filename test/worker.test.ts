@@ -476,7 +476,7 @@ describe("Worker review delivery", () => {
           summary: "The custom NPC destination policy is the leading static seam.",
           issuePolish: {
             needed: true,
-            title: "[BUG] Custom NPC enters owned properties",
+            title: "Custom NPC enters owned properties",
             body: "### Summary\n\nA custom NPC enters an owned property while approaching the player.",
             reason: "The original report lacked actionable structure.",
           },
@@ -521,7 +521,7 @@ describe("Worker review delivery", () => {
     ).process(issueJob);
 
     assert.deepEqual(updatedIssue, {
-      title: "[BUG] Custom NPC enters owned properties",
+      title: "Custom NPC enters owned properties",
       body: "### Summary\n\nA custom NPC enters an owned property while approaching the player.",
     });
     assert.match(finalComment, /^> I polished the issue description/);

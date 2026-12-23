@@ -86,8 +86,8 @@ export function triagePatch(issue: IssueContext, decision: Decision, policy: Tri
     requested.push(policy.severityLabels[decision.severity]);
   }
   if (requested.some((label) => !available.has(label))) throw new Error("Configured label does not exist");
-  const title = `[${prefix}] ${issue.title.replace(/^(?:\s*\[(?:BUG|FEATURE)\]\s*)+/i, "").trim()}`;
-  if (title.length > 256) return null;
+  // Labels carry the type, so a leftover title prefix is redundant.
+  const title = issue.title.replace(/^(?:\s*\[(?:BUG|FEATURE)\]\s*)+/i, "").trim() || issue.title;
   return { title, addLabels: [...new Set(requested)].filter((label) => !has(label)) };
 }
 

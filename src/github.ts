@@ -269,9 +269,10 @@ export class GitHubClient implements GitHubPort, GitHubReadSource {
         JSON.stringify((current.data.assignees ?? []).map((assignee) => assignee.login)) !== JSON.stringify(input.expected.assignees ?? [])) {
       throw new Error("Triage target changed before delivery");
     }
-    if (current.data.title !== input.title) await octokit.rest.issues.update({ ...target, title: input.title });
     // Additive API preserves labels that maintainers applied during classification.
     if (input.addLabels.length) await octokit.rest.issues.addLabels({ ...target, labels: input.addLabels });
+    // Labels go first: the title may lose a type prefix that only they replace.
+    if (current.data.title !== input.title) await octokit.rest.issues.update({ ...target, title: input.title });
     if (input.assignees?.length) {
       const assigned = await octokit.rest.issues.addAssignees({ ...target, assignees: input.assignees });
       if (input.assignees.some((login) => !assigned.data.assignees?.some((user) => user.login.toLowerCase() === login.toLowerCase()))) {

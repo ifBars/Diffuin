@@ -187,8 +187,9 @@ Comment-only additions do not automatically retriage an issue.
 The classifier uses bounded report text, recent comments, existing label metadata,
 and the private rubric. It has no repository checkout or GitHub research session;
 shell tools, apps, plugins, network access, and web search are disabled. The
-application validates its structured response and adds `[BUG]` or `[FEATURE]`
-plus configured existing labels only at high confidence. Features receive no new
+application validates its structured response and adds configured existing labels
+only at high confidence. It then removes a leading `[BUG]` or `[FEATURE]` from the
+title, because the labels carry the type. Features receive no new
 bug severity. Existing severity labels and conflicting type classifications are
 preserved as maintainer overrides. Uncertain classifications leave metadata alone.
 Optional `assignees` are added at that same confidence threshold, including on
