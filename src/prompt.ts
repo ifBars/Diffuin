@@ -113,7 +113,7 @@ Output contract:
 - Include the evidence, actual validation, remaining checks, and blockers that matter in \`body\`. Do not claim external, hosted, hardware, or game/runtime checks you did not perform.
 - Use \`findings\` only for actionable inline PR review feedback; use an empty array otherwise. Put complete unplaced findings in \`body\`.
 - Set \`offerImplementation\` to true only when an issue plan is complete, implementation has not been requested, and offering the plan-implementation checkbox would help. Otherwise use false.
-- Set \`issuePolish.needed\` to true only when an issue description needs a material update within the authorized task, preserving reporter facts. Otherwise use false with empty strings for its other fields. Do not put a type prefix such as [BUG] or [FEATURE] in the title; labels carry the type.
+- Set \`issuePolish.needed\` to true only when an issue description needs a material update within the authorized task, preserving reporter facts. Otherwise use false with empty strings for its other fields. Do not add a type prefix such as [BUG] or [FEATURE] to the title; labels carry the type. Remove an existing prefix only when the issue already has the matching label.
 - For publication, provide a concise \`pullRequestTitle\` describing the implemented change; otherwise use an empty string.
 - Set \`closesIssue\` to true only when the patch fully resolves the source issue with no known remaining work. Otherwise use false.`;
 }
