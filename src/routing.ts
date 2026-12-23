@@ -1,4 +1,5 @@
-import type { Config } from "./config.js";
+import type { ClaudeConfig, Config } from "./config.js";
+import { CODEX_BALANCED_MODEL, CODEX_EFFICIENT_MODEL, CODEX_HARDEST_MODEL } from "./models.js";
 import type { IssueContext, Job, PullRequestContext, ReasoningEffort, TaskMode, WorkRequest } from "./types.js";
 
 export interface ExecutionRoute {
@@ -6,13 +7,16 @@ export interface ExecutionRoute {
   model: string;
   reasoningEffort: ReasoningEffort;
   reason: string;
+  provider?: "claude" | undefined;
+  /** Codex route to use when Claude cannot serve an automatically routed job. */
+  fallback?: ExecutionRoute | undefined;
 }
 
 type RoutingConfig = Pick<
   Config,
   "allowedCodexModels" | "autoReasoningRouting" | "codexModel" | "codexReasoningEffort" | "sparkModels" |
   "sparkReasoningEffort"
->;
+> & { claude?: Pick<ClaudeConfig, "preferred" | "model" | "models"> | undefined };
 
 interface EffortRoute {
   reasoningEffort: ReasoningEffort;
@@ -28,9 +32,9 @@ const REASONING_RANK: Record<ReasoningEffort, number> = {
   max: 5,
 };
 
-const BALANCED_MODEL = "gpt-6.1-sol";
-const LUNA_MODEL = "gpt-6-luna";
-export const HARDEST_MODEL = "gpt-6-astra";
+const BALANCED_MODEL = CODEX_BALANCED_MODEL;
+const LUNA_MODEL = CODEX_EFFICIENT_MODEL;
+export const HARDEST_MODEL = CODEX_HARDEST_MODEL;
 const HARDEST_REASONS = new Set([
   "large or high-risk pull request",
   "exceptionally broad source-backed request",
@@ -72,8 +76,9 @@ export function validateOverrides(job: WorkRequest, config: RoutingConfig): stri
   if (job.commandError) {
     return job.commandError;
   }
-  if (job.requestedModel && !config.allowedCodexModels.has(job.requestedModel)) {
-    return `model ${job.requestedModel} is not allowed; choose one of ${[...config.allowedCodexModels].join(", ")}`;
+  const allowedModels = new Set([...(config.claude?.models ?? []), ...config.allowedCodexModels]);
+  if (job.requestedModel && !allowedModels.has(job.requestedModel)) {
+    return `model ${job.requestedModel} is not allowed; choose one of ${[...allowedModels].join(", ")}`;
   }
   return null;
 }
@@ -84,11 +89,49 @@ export function routeExecution(
   pullRequest: PullRequestContext | null,
   config: RoutingConfig,
 ): ExecutionRoute {
-  const mode = job.mode;
-  const speedReviewRequested = config.autoReasoningRouting && pullRequest !== null &&
-    (mode === "review" || mode === "auto") &&
+  const claude = config.claude;
+  const model = job.requestedModel ?? (claude?.preferred ? claude.model : undefined);
+  if (!claude || !model || !claude.models.has(model)) {
+    return routeCodexExecution(job, issue, pullRequest, config);
+  }
+
+  // Spark has its own effort defaults, which do not apply to Claude or to its fallback.
+  const codexRoute = routeCodexExecution(job, issue, pullRequest, { ...config, sparkModels: new Set() });
+  const quick = isSpeedReview(job, pullRequest, config);
+  return {
+    mode: codexRoute.mode,
+    model,
+    reasoningEffort: claudeEffort(job, codexRoute.reasoningEffort, quick),
+    reason: quick ? `speed-prioritized review; ${codexRoute.reason}` : codexRoute.reason,
+    provider: "claude",
+    ...(job.requestedModel ? {} : { fallback: codexRoute }),
+  };
+}
+
+function claudeEffort(
+  job: Job,
+  routed: ReasoningEffort,
+  quick: boolean,
+): ReasoningEffort {
+  if (job.requestedReasoningEffort) return routed === "minimal" ? "low" : routed;
+  if (quick) return "medium";
+  return routed === "max" ? "xhigh" : routed;
+}
+
+function isSpeedReview(job: Job, pullRequest: PullRequestContext | null, config: RoutingConfig): boolean {
+  return config.autoReasoningRouting && pullRequest !== null &&
+    (job.mode === "review" || job.mode === "auto") &&
     SPEED_REVIEW_SIGNALS.some((signal) => signal.test(job.task));
-  const speedReviewModel = speedReviewRequested
+}
+
+function routeCodexExecution(
+  job: Job,
+  issue: IssueContext,
+  pullRequest: PullRequestContext | null,
+  config: RoutingConfig,
+): ExecutionRoute {
+  const mode = job.mode;
+  const speedReviewModel = isSpeedReview(job, pullRequest, config)
     ? configuredSparkModel(config)
     : undefined;
   if (!config.autoReasoningRouting) {

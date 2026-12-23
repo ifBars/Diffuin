@@ -14,8 +14,9 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.17.5",
-    "@openai/codex-sdk": "^0.160.0",
+    "@anthropic-ai/claude-agent-sdk": "0.3.357",
+    "@modelcontextprotocol/sdk": "^1.29.0",
+    "@openai/codex-sdk": "0.180.0",
     "better-sqlite3": "^12.2.0",
     "express": "^5.2.1",
     "octokit": "^5.0.3",

@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { z } from "zod";
 import type { Config } from "./config.js";
 import { sanitizedEnvironment } from "./environment.js";
+import { CODEX_BALANCED_MODEL, CODEX_EFFICIENT_MODEL } from "./models.js";
 import { HARDEST_MODEL, type ExecutionRoute } from "./routing.js";
 import type { IssueContext, Job, PullRequestContext, ReasoningEffort } from "./types.js";
 
@@ -78,7 +79,7 @@ export class CodexRoutingAdvisor implements RoutingAdvisorPort {
     // The hardest routes bypass the advisor; middle cases cannot escalate to Astra.
     const allowedModels = [...this.config.allowedCodexModels].filter((model) => model !== HARDEST_MODEL).sort();
     const response = await this.runner(
-      buildAdvisorPrompt(job, issue, pullRequest, baseline, allowedModels),
+      buildAdvisorPrompt(job, issue, pullRequest, baseline, allowedModels, allowedModels.filter((model) => this.config.sparkModels.has(model))),
       routingAdviceOutputSchema(allowedModels),
     );
     const advice = adviceSchema.parse(JSON.parse(response));
@@ -115,7 +116,7 @@ export class CodexRoutingAdvisor implements RoutingAdvisorPort {
 }
 
 export function shouldConsultRoutingAdvisor(job: Job, baseline: ExecutionRoute): boolean {
-  if (job.requestedModel || job.requestedReasoningEffort) {
+  if (baseline.provider === "claude" || job.requestedModel || job.requestedReasoningEffort) {
     return false;
   }
   if (baseline.reason.startsWith("speed-prioritized review") ||
@@ -164,6 +165,7 @@ function buildAdvisorPrompt(
   pullRequest: PullRequestContext | null,
   baseline: ExecutionRoute,
   allowedModels: readonly string[],
+  sparkModels: readonly string[],
 ): string {
   const indicators = {
     mode: job.mode,
@@ -187,10 +189,12 @@ function buildAdvisorPrompt(
     "Do not use tools or inspect the filesystem. Decide only from the supplied indicators.",
     "Return exactly the requested JSON schema.",
     "Guidelines:",
-    "- gpt-5.3-codex-spark is the fast route and uses medium reasoning; choose it only when speed matters and the task is bounded.",
-    "- gpt-6-luna is the default for small, focused, low-risk changes and reviews. Prefer Luna with high reasoning over Sol when Luna can produce the same correct result.",
-    "- gpt-6.1-sol is for substantial work with concrete complexity beyond a focused Luna task, such as interacting code paths or material ambiguity.",
-    "- gpt-6-astra is reserved exclusively for the hardest tasks. Those routes bypass this advisor; Astra is unavailable for these middle cases.",
+    ...(sparkModels.length
+      ? [`- ${sparkModels.join(", ")} is the fast route and uses medium reasoning; choose it only when speed matters and the task is bounded.`]
+      : []),
+    `- ${CODEX_EFFICIENT_MODEL} is the default for small, focused, low-risk changes and reviews. Prefer Luna with high reasoning over Sol when Luna can produce the same correct result.`,
+    `- ${CODEX_BALANCED_MODEL} is for substantial work with concrete complexity beyond a focused Luna task, such as interacting code paths or material ambiguity.`,
+    `- ${HARDEST_MODEL} is reserved exclusively for the hardest tasks. Those routes bypass this advisor; Astra is unavailable for these middle cases.`,
     "- Medium is the default balance. Choose high or above only when complexity or risk justifies the latency.",
     "- A request for tests, Mono/IL2CPP checks, or careful validation does not by itself make a small code change complex.",
     "- Prefer the least expensive model that can confidently deliver the smallest complete patch. Do not escalate for polish, optional abstractions, or speculative edge cases.",

@@ -29,8 +29,8 @@ const review: PullRequestReviewContext = {
 };
 const config = {
   handle: "Diffuin", githubWebhookSecret: "test-webhook-secret", allowedRepositories: new Set(["octo/repo"]),
-  codexModel: "gpt-6.1-sol", codexReasoningEffort: "high", autoReasoningRouting: false,
-  allowedCodexModels: new Set(["gpt-6.1-sol"]), sparkModels: new Set(),
+  codexModel: "gpt-6.2-sol", codexReasoningEffort: "high", autoReasoningRouting: false,
+  allowedCodexModels: new Set(["gpt-6.2-sol"]), sparkModels: new Set(),
 } as unknown as Config;
 
 function fixture(options: { changes?: boolean; stale?: boolean; permission?: string; permissionAfterRun?: string; dismissedAfterRun?: boolean; replyFailure?: boolean; pull?: Partial<PullRequestContext>; review?: Partial<PullRequestReviewContext> } = {}) {

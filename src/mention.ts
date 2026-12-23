@@ -1,3 +1,4 @@
+import { resolveModelAlias } from "./models.js";
 import type { MentionCommand, ReasoningEffort, TaskMode } from "./types.js";
 
 const MODES = new Set<TaskMode>(["review", "investigate", "plan", "implement", "answer"]);
@@ -16,11 +17,12 @@ export function parseMention(body: string, handle: string): MentionCommand | nul
 
   const [first = "", ...remaining] = commandText.split(/\s+/);
   const normalizedMode = first.toLowerCase() as TaskMode;
-  const hasExplicitSyntax = remaining.some((token) => token === "--" || token.startsWith("--"));
+  const hasExplicitSyntax = remaining.some((token) => token.startsWith("--")) ||
+    normalizeOption(remaining[0]).startsWith("--");
   if (MODES.has(normalizedMode) && (remaining.length === 0 || hasExplicitSyntax)) {
     return parseExplicitCommand(normalizedMode, remaining);
   }
-  if (first === "--" || first.startsWith("--")) {
+  if (normalizeOption(first).startsWith("--")) {
     return parseExplicitCommand("auto", [first, ...remaining]);
   }
   return { task: commandText, mode: "auto" };
@@ -32,13 +34,13 @@ function parseExplicitCommand(mode: TaskMode, tokens: string[]): MentionCommand 
   let index = 0;
 
   while (index < tokens.length && tokens[index] !== "--") {
-    const token = tokens[index]!;
+    const token = normalizeOption(tokens[index]);
     if (token === "--model" || token.startsWith("--model=")) {
       const parsed = optionValue(token, tokens[index + 1]);
       if (!parsed.value || !/^[A-Za-z0-9._-]+$/.test(parsed.value)) {
-        return invalid(mode, "--model requires a model identifier such as gpt-6-luna");
+        return invalid(mode, "--model requires a model identifier such as opus, sonnet, sol, or claude-opus-5-6");
       }
-      requestedModel = parsed.value;
+      requestedModel = resolveModelAlias(parsed.value);
       index += parsed.consumed;
       continue;
     }
@@ -64,11 +66,16 @@ function parseExplicitCommand(mode: TaskMode, tokens: string[]): MentionCommand 
   return { task, mode, requestedModel, requestedReasoningEffort };
 }
 
+/** Phone keyboards turn "--model" into an em or en dash. */
+function normalizeOption(token = ""): string {
+  return token.replace(/^[—–]-?(?=(?:model|effort)(?:=|$))/, "--");
+}
+
 function optionValue(token: string, next: string | undefined): { value: string | undefined; consumed: number } {
   const equals = token.indexOf("=");
   return equals >= 0
     ? { value: token.slice(equals + 1), consumed: 1 }
-    : { value: next?.startsWith("--") ? undefined : next, consumed: 2 };
+    : { value: normalizeOption(next).startsWith("--") ? undefined : next, consumed: 2 };
 }
 
 function invalid(mode: TaskMode, error: string): MentionCommand {

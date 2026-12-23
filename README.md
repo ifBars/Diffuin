@@ -36,7 +36,7 @@ never appear in prompts, Git remotes, or model-visible tool results.
 The localhost `diffuin_github` broker exposes `reference_status`,
 `reference_history`, `reference_files`, `reference_read`, `reference_diff`, and
 `reference_decompile_type` for the snapshots authorized for that job. Both
-Codex and Spark can inspect these references without general network or command
+Claude, Codex, and Spark can inspect these references without general network or command
 access. Decompilation inspects one named type using pinned ILSpy tooling, with
 a 20-second timeout, 128 MiB managed heap cap, bounded output, and one process
 at a time. This is static metadata/code inspection; generated IL2CPP wrapper
@@ -63,11 +63,12 @@ installation, Steam credentials, Unity runtime, or .NET build SDK is added.
    explicitly mentioned repositories. Public repositories are readable;
    private repositories additionally require the requesting actor to have
    access through the App installation.
-7. Runs the selected Codex or Spark provider in a fresh checkout. Reference
+7. Runs the selected Claude, Codex, or Spark provider in a fresh checkout. Reference
    directories are readable but outside the writable checkout, and the only
    model-visible remote research surface is the read-only broker. Spark command
    execution is disabled by default because its command tool is not an OS sandbox.
-8. For pull requests, fetches the base branch so Codex can review the complete
+   Claude runs without a shell.
+8. For pull requests, fetches the base branch so the agent can review the complete
    base-to-head diff.
 9. Scans the response and patch for common secret formats.
 10. Passes the authorized message to the selected harness, which interprets the full
@@ -83,10 +84,20 @@ Play Mode, Mono runtime, IL2CPP runtime, multiplayer, save/load, or full
 end-to-end validation. Its output separates source/static evidence from the
 manual runtime checks a maintainer still needs to perform.
 
-The fallback model is `gpt-6-luna`. Automatic routing uses Luna for bounded
-changes, focused questions, and small low-risk reviews, and `gpt-6.1-sol` for
+When a Claude credential is configured, Claude is the preferred provider and
+`claude-opus-5-6` handles every automatically routed job. Routing then only picks
+the reasoning effort: `medium` for bounded work and quick reviews, up to `xhigh`
+for large or high-risk work. `max` is used only when a mention asks for it. If
+Claude reports an authentication, billing, usage-limit, or availability error
+before any edit was attempted, the job is retried once on the Codex route described below,
+and the result names the model that answered. A job that named its model with
+`--model` fails visibly instead. Set `PREFERRED_PROVIDER=codex` to keep Claude
+available through `--model` only.
+
+The Codex fallback model is `gpt-6-luna`. Codex routing uses Luna for bounded
+changes, focused questions, and small low-risk reviews, and `gpt-6.2-sol` for
 ordinary reviews, source-backed technical work, and coupled changes.
-`gpt-6-astra` is reserved exclusively for the hardest automatic routes: reviews
+`gpt-6.3-astra` is reserved exclusively for the hardest automatic routes: reviews
 with at least 20 changed files, 2,000 changed lines, or eight risk signals, and
 source-backed requests with over 10,000 context characters and multiple deep
 complexity signals. These routes use `max` reasoning. An explicit effort override
@@ -97,7 +108,7 @@ not inherit the full issue or PR's complexity, while broad reviews still account
 for the complete diff. Mentions can override both model and reasoning within
 deployment-owned allowlists.
 
-Ambiguous middle cases receive a second, bounded routing decision from
+Ambiguous middle cases on the Codex route receive a second, bounded routing decision from
 `gpt-6-luna` at `medium` reasoning. The advisor sees only task metadata,
 bounded issue text, diff counts, file names, the deterministic baseline, and
 the model allowlist. It runs read-only with network and web search disabled and
@@ -106,16 +117,17 @@ requests, disabled routing, and maximum-risk routes skip the advisor. Low
 confidence, invalid output, timeouts, and policy violations fall back to the
 deterministic route.
 
-Provider selection follows the routed model. The Luna, Sol, and Astra models run through
+Provider selection follows the routed model. Models listed in
+`CLAUDE_ALLOWED_MODELS` run through the Claude Agent SDK. The Luna, Sol, and Astra models run through
 the Codex SDK. Models listed in `SPARK_MODELS` run through the custom Spark
-`automation --stdio` protocol; the default Spark model is
-`gpt-5.3-codex-spark`. Spark defaults to `medium` reasoning for a better
+`automation --stdio` protocol. That list is empty by default because
+`gpt-5.3-codex-spark` is not available to every ChatGPT account. Spark defaults to `medium` reasoning for a better
 latency-quality balance. Quick reviews classified as non-trivial or
 large/high-risk use at least `high`; an explicit `--effort` override still wins.
 Pull-request requests such as `quick review`, `fast PR
-review`, `review this quickly`, or `take a quick pass over this` select the
-configured Spark model. An explicit `--model` always wins over that shortcut.
-Both providers return the same structured artifact and go through the same
+review`, `review this quickly`, or `take a quick pass over this` select a
+configured Spark model when Codex is preferred. An explicit `--model` always wins over that shortcut.
+All providers return the same structured artifact and go through the same
 secret scan, publication guards, and GitHub delivery path.
 
 ## GitHub App setup
@@ -226,7 +238,13 @@ Copy `.env.example` to `.env`. Required values are:
 | `GITHUB_PRIVATE_KEY_BASE64` | Hosted alternative to the path; set exactly one private-key option |
 | `GITHUB_WEBHOOK_SECRET` | HMAC secret configured on the App |
 | `ALLOWED_REPOSITORIES` | Comma-separated `owner/repository` allowlist |
-| `CODEX_MODEL` | Fallback model when a routed model is unavailable or automatic routing is disabled |
+| `PREFERRED_PROVIDER` | `claude` (default) or `codex`; Claude needs one of the credentials below |
+| `CLAUDE_CODE_OAUTH_TOKEN` | Long-lived subscription token from `claude setup-token` |
+| `ANTHROPIC_API_KEY` | Claude Console alternative with metered billing; ignored when the token is set |
+| `CLAUDE_MODEL` | Claude model for automatic routes; defaults to `claude-opus-5-6` |
+| `CLAUDE_ALLOWED_MODELS` | Comma-separated Claude allowlist for mention overrides |
+| `CLAUDE_TIMEOUT_MS` | Per-run Claude timeout; defaults to 30 minutes |
+| `CODEX_MODEL` | Codex fallback model when a routed model is unavailable or automatic routing is disabled |
 | `CODEX_ALLOWED_MODELS` | Comma-separated model allowlist for mention overrides |
 | `CODEX_REASONING_ROUTING` | Enables automatic reasoning selection; defaults to `true` |
 | `CODEX_REASONING_EFFORT` | Fixed fallback used when automatic routing is disabled |
@@ -234,7 +252,7 @@ Copy `.env.example` to `.env`. Required values are:
 | `ROUTING_ADVISOR_MODEL` | Internal advisor model; defaults to `gpt-6-luna` |
 | `ROUTING_ADVISOR_TIMEOUT_MS` | Advisor timeout before deterministic fallback; defaults to 30 seconds |
 | `SPARK_COMMAND` | Spark executable name or absolute path; defaults to `spark` |
-| `SPARK_MODELS` | Comma-separated models dispatched through Spark; defaults to `gpt-5.3-codex-spark` |
+| `SPARK_MODELS` | Comma-separated models dispatched through Spark; empty by default |
 | `SPARK_REASONING_EFFORT` | Default effort for Spark-routed jobs; defaults to `medium` and explicit mention overrides still win |
 | `SPARK_TIMEOUT_MS` | Per-run Spark subprocess timeout; defaults to 30 minutes |
 | `SPARK_ALLOW_UNSANDBOXED_COMMANDS` | Enables Spark `cmd.exec`; defaults to `false` and requires separate host confinement |
@@ -251,7 +269,7 @@ reference settings, and the port have defaults shown in `.env.example`.
 
 Profiles define the identity, evidence roots, validation boundaries, and domain
 contract for an agent run. `schedule-one` preserves the existing stripped-source
-and optional AssetRipper workflow. `general` runs the same GitHub, Codex/Spark,
+and optional AssetRipper workflow. `general` runs the same GitHub, Claude/Codex/Spark,
 repository-guidance, and delivery pipeline without loading Schedule One context.
 
 Skills remain ordinary `SKILL.md` directories below `SKILL_ROOT`. Repository-
@@ -346,6 +364,13 @@ docker compose exec diffuin codex login --device-auth
 The device login stores and refreshes ChatGPT-managed Codex credentials in the
 persistent `/data/codex-home` volume. Treat that volume like a password.
 
+To run Claude, use `claude setup-token` on a computer with a browser and put the
+printed token in `CLAUDE_CODE_OAUTH_TOKEN`. It lasts one year and is shown once.
+Claude Code runs as a separate process. In local testing it peaked at about
+250 MB on a 300-file pull request, on top of roughly 130 MB for Diffuin itself.
+A job interrupted by a restart is retried once, so one that exhausts memory cannot
+loop.
+
 The Docker image downloads the pinned Spark 0.9.1 Linux release and verifies its
 published SHA-256 before installation. It reserves `/data/spark-data` as
 Spark's persistent XDG data directory. When Spark has no dedicated saved login,
@@ -389,6 +414,9 @@ After the service is running, open its shell and run:
 ```sh
 codex login --device-auth
 ```
+
+For Claude, add `CLAUDE_CODE_OAUTH_TOKEN` to the runtime secrets. Claude needs no
+shell login, but the Codex fallback and issue triage still need the login above.
 
 Complete the displayed device flow in your browser. The `/data` volume must
 persist across deployments so Codex can refresh its login, retain the reference
@@ -456,12 +484,16 @@ Typical review and planning requests are read-only:
 Explicit commands support safe per-request overrides:
 
 ```text
-@Diffuin review --model gpt-6.1-sol --effort high
+@Diffuin review --model gpt-6.2-sol --effort high
 @Diffuin quick review
-@Diffuin review --model gpt-5.3-codex-spark -- focus on correctness regressions
+@Diffuin review --model sonnet -- focus on correctness regressions
 @Diffuin investigate --model gpt-6-luna -- research the likely lifecycle seam
 @Diffuin plan --model gpt-6-luna --effort xhigh -- focus on persistence and multiplayer authority
 ```
+
+`--model` also accepts short names: `opus` (or `claude`), `sonnet`, `fable`,
+`haiku`, `sol` (or `codex`), `luna`, and `astra`. A long dash works in place of
+`--` before `model` and `effort`, because phone keyboards often substitute one.
 
 Supported commands are `review`, `investigate`, `plan`, `implement`, and
 `answer`. Use `--` before free-form instructions when options are present.
@@ -475,7 +507,7 @@ standalone shortcuts; explicit read-only commands still prevent publication.
 Model and effort overrides also work without a mode:
 
 ```text
-@Diffuin --model gpt-6.1-sol --effort high -- Do a new investigative plan on the latest and open a new PR
+@Diffuin --model gpt-6.2-sol --effort high -- Do a new investigative plan on the latest and open a new PR
 ```
 
 Implementation remains explicit:
@@ -552,7 +584,7 @@ bun run build
 ```
 
 The application runtime is Node.js 24 because that is the supported server-side
-runtime for the Codex SDK. Bun is used for package management and scripts. The
+runtime for the Codex SDK, and the Claude Agent SDK runs on it too. Bun is used for package management and scripts. The
 Spark integration is a subprocess provider for the versioned
 `spark.automation.v1` protocol exposed by `spark automation --stdio`.
 

@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { shouldConsultRoutingAdvisor } from "../src/routing-advisor.js";
 import { routeExecution, validateOverrides } from "../src/routing.js";
 import type { Job, PullRequestContext } from "../src/types.js";
 
 const config = {
   codexModel: "gpt-6-luna",
-  allowedCodexModels: new Set(["gpt-6-luna", "gpt-6.1-sol", "gpt-6-astra"]),
+  allowedCodexModels: new Set(["gpt-6-luna", "gpt-6.2-sol", "gpt-6.3-astra"]),
   sparkModels: new Set(["gpt-5.3-codex-spark"]),
   sparkReasoningEffort: "medium" as const,
   codexReasoningEffort: "max" as const,
@@ -79,14 +80,14 @@ describe("routeExecution", () => {
     const pr = pullRequest({ changedFiles: 25, additions: 2_000, deletions: 500 });
     const route = routeExecution(job, pr, pr, config);
     assert.equal(route.reasoningEffort, "max");
-    assert.equal(route.model, "gpt-6-astra");
+    assert.equal(route.model, "gpt-6.3-astra");
   });
 
   it("uses Sol for a substantial review below the Astra threshold", () => {
     const pr = pullRequest({ changedFiles: 8, additions: 600 });
     const route = routeExecution(job, pr, pr, config);
     assert.equal(route.reasoningEffort, "xhigh");
-    assert.equal(route.model, "gpt-6.1-sol");
+    assert.equal(route.model, "gpt-6.2-sol");
   });
 
   it("reserves Astra for exceptionally broad source-backed work", () => {
@@ -96,13 +97,13 @@ describe("routeExecution", () => {
       null,
       config,
     );
-    assert.equal(route.model, "gpt-6-astra");
+    assert.equal(route.model, "gpt-6.3-astra");
     assert.equal(route.reasoningEffort, "max");
   });
 
   it("does not select Astra merely because max effort was requested", () => {
     const route = routeExecution({ ...job, requestedReasoningEffort: "max" }, pullRequest(), pullRequest(), config);
-    assert.equal(route.model, "gpt-6.1-sol");
+    assert.equal(route.model, "gpt-6.2-sol");
     assert.equal(route.reasoningEffort, "max");
   });
 
@@ -110,14 +111,14 @@ describe("routeExecution", () => {
     const pr = pullRequest({ changedFiles: 25 });
     const route = routeExecution(job, pr, pr, {
       ...config,
-      allowedCodexModels: new Set(["gpt-6-luna", "gpt-6.1-sol"]),
+      allowedCodexModels: new Set(["gpt-6-luna", "gpt-6.2-sol"]),
     });
-    assert.equal(route.model, "gpt-6.1-sol");
+    assert.equal(route.model, "gpt-6.2-sol");
     assert.equal(route.reasoningEffort, "max");
   });
 
   it("maps the legacy minimal effort override to low for the current models", () => {
-    for (const requestedModel of ["gpt-6-luna", "gpt-6.1-sol", "gpt-6-astra"]) {
+    for (const requestedModel of ["gpt-6-luna", "gpt-6.2-sol", "gpt-6.3-astra"]) {
       const route = routeExecution(
         { ...job, requestedModel, requestedReasoningEffort: "minimal" },
         pullRequest(), pullRequest(), config,
@@ -130,7 +131,7 @@ describe("routeExecution", () => {
   it("routes focused plans to high and honors explicit overrides", () => {
     const planJob = { ...job, kind: "issue" as const, mode: "plan" as const };
     const route = routeExecution(planJob, { title: "Add a station", body: "Small API" }, null, config);
-    assert.equal(route.model, "gpt-6.1-sol");
+    assert.equal(route.model, "gpt-6.2-sol");
     assert.equal(route.reasoningEffort, "high");
     assert.equal(
       routeExecution({ ...planJob, requestedReasoningEffort: "high" }, { title: "Add a station", body: null }, null, config).reasoningEffort,
@@ -162,7 +163,7 @@ describe("routeExecution", () => {
       config,
     );
     assert.equal(route.mode, "auto");
-    assert.equal(route.model, "gpt-6.1-sol");
+    assert.equal(route.model, "gpt-6.2-sol");
     assert.equal(route.reasoningEffort, "high");
   });
 
@@ -178,9 +179,9 @@ describe("routeExecution", () => {
   });
 
   it("preserves explicit model and effort overrides", () => {
-    const explicit = { ...job, requestedModel: "gpt-6-astra", requestedReasoningEffort: "xhigh" as const };
+    const explicit = { ...job, requestedModel: "gpt-6.3-astra", requestedReasoningEffort: "xhigh" as const };
     const route = routeExecution(explicit, pullRequest(), pullRequest(), config);
-    assert.equal(route.model, "gpt-6-astra");
+    assert.equal(route.model, "gpt-6.3-astra");
     assert.equal(route.reasoningEffort, "xhigh");
   });
 
@@ -258,12 +259,12 @@ describe("routeExecution", () => {
       allowedCodexModels: new Set([...config.allowedCodexModels, "gpt-5.3-codex-spark"]),
     };
     const route = routeExecution(
-      { ...job, task: "quick review", requestedModel: "gpt-6-astra" },
+      { ...job, task: "quick review", requestedModel: "gpt-6.3-astra" },
       pullRequest(),
       pullRequest(),
       sparkConfig,
     );
-    assert.equal(route.model, "gpt-6-astra");
+    assert.equal(route.model, "gpt-6.3-astra");
   });
 
   it("respects disabled automatic routing for quick reviews", () => {
@@ -301,5 +302,57 @@ describe("routeExecution", () => {
       codexModel: "custom-deployment-model",
     });
     assert.equal(route.model, "custom-deployment-model");
+  });
+});
+
+describe("Claude routing", () => {
+  const claude = { preferred: true, model: "claude-opus-5-6", models: new Set(["claude-opus-5-6", "claude-sonnet-5-6"]) };
+  const withClaude = { ...config, claude };
+  const large = pullRequest({ changedFiles: 25 });
+
+  it("prefers Claude and keeps the Codex route as the fallback", () => {
+    const route = routeExecution(job, pullRequest(), pullRequest(), withClaude);
+    assert.equal(route.provider, "claude");
+    assert.equal(route.model, "claude-opus-5-6");
+    assert.equal(route.reasoningEffort, "medium");
+    assert.equal(route.fallback?.model, "gpt-6-luna");
+    assert.equal(shouldConsultRoutingAdvisor(job, route), false);
+  });
+
+  it("caps automatic effort at xhigh but honors an explicit max", () => {
+    const route = routeExecution(job, large, large, withClaude);
+    assert.equal(route.reasoningEffort, "xhigh");
+    assert.equal(route.fallback?.model, "gpt-6.3-astra");
+    assert.equal(route.fallback?.reasoningEffort, "max");
+    const fixed = routeExecution(job, pullRequest(), pullRequest(), { ...withClaude, autoReasoningRouting: false });
+    assert.equal(fixed.reasoningEffort, "xhigh");
+    const explicit = routeExecution({ ...job, requestedReasoningEffort: "max" }, large, large, withClaude);
+    assert.equal(explicit.reasoningEffort, "max");
+  });
+
+  it("keeps quick reviews at medium without falling back to Spark", () => {
+    const route = routeExecution({ ...job, task: "quick review" }, large, large, {
+      ...withClaude, allowedCodexModels: new Set([...config.allowedCodexModels, "gpt-5.3-codex-spark"]),
+    });
+    assert.equal(route.reasoningEffort, "medium");
+    assert.match(route.reason, /speed-prioritized/);
+    assert.equal(route.fallback?.model, "gpt-6.3-astra");
+  });
+
+  it("honors explicit models from either provider without a silent fallback", () => {
+    const sonnet = routeExecution({ ...job, requestedModel: "claude-sonnet-5-6" }, pullRequest(), pullRequest(), withClaude);
+    assert.equal(sonnet.model, "claude-sonnet-5-6");
+    assert.equal(sonnet.fallback, undefined);
+    const sol = routeExecution({ ...job, requestedModel: "gpt-6.2-sol" }, pullRequest(), pullRequest(), withClaude);
+    assert.equal(sol.model, "gpt-6.2-sol");
+    assert.equal(sol.provider, undefined);
+    assert.equal(validateOverrides({ ...job, requestedModel: "claude-sonnet-5-6" }, withClaude), null);
+    assert.match(validateOverrides({ ...job, requestedModel: "claude-sonnet-5-6" }, config) ?? "", /not allowed/);
+  });
+
+  it("stays on Codex when Codex is preferred", () => {
+    const route = routeExecution(job, pullRequest(), pullRequest(), { ...config, claude: { ...claude, preferred: false } });
+    assert.equal(route.model, "gpt-6-luna");
+    assert.equal(route.provider, undefined);
   });
 });

@@ -23,11 +23,31 @@ describe("parseMention", () => {
   });
 
   it("supports model and effort options without selecting a task mode", () => {
-    const command = parseMention("@Diffuin --model gpt-6.1-sol --effort high -- Do a new plan and open a PR", "Diffuin");
+    const command = parseMention("@Diffuin --model gpt-6.2-sol --effort high -- Do a new plan and open a PR", "Diffuin");
     assert.equal(command?.mode, "auto");
     assert.equal(command?.task, "Do a new plan and open a PR");
-    assert.equal(command?.requestedModel, "gpt-6.1-sol");
+    assert.equal(command?.requestedModel, "gpt-6.2-sol");
     assert.equal(command?.requestedReasoningEffort, "high");
+  });
+
+  it("accepts short model names and the dashes phone keyboards substitute", () => {
+    for (const [text, model] of [
+      ["--model sonnet", "claude-sonnet-5-6"],
+      ["\u2014model Opus", "claude-opus-5-6"],
+      ["\u2013model=sol", "gpt-6.2-sol"],
+      ["\u2013-model astra", "gpt-6.3-astra"],
+    ] as const) {
+      const command = parseMention(`@Diffuin review ${text} \u2014effort high -- check the locking`, "Diffuin");
+      assert.equal(command?.requestedModel, model, text);
+      assert.equal(command?.requestedReasoningEffort, "high", text);
+      assert.equal(command?.task, "check the locking", text);
+    }
+    assert.equal(
+      parseMention("@Diffuin answer -- Explain \u2014model=sonnet", "Diffuin")?.task,
+      "Explain \u2014model=sonnet",
+    );
+    const prose = "\u2014 look at the model \u2014 is it right?";
+    assert.equal(parseMention(`@Diffuin ${prose}`, "Diffuin")?.task, prose);
   });
 
   it("parses explicit model and effort overrides", () => {
