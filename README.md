@@ -75,7 +75,11 @@ installation, Steam credentials, Unity runtime, or .NET build SDK is added.
     request and uses relevant task skills when helpful. Explicit read-only commands
     constrain publication, without imposing intent labels or response templates.
 11. Edits a single status comment into the agent's Markdown response. PR findings
-    are posted on the relevant diff lines when GitHub accepts the location.
+    are posted on the relevant diff lines. Each location is checked against the
+    diff first, so a finding with a bad line moves to the main reply without
+    affecting the others. A review opens with a verdict taken from its finding
+    severities, and a fix is offered as a commit-ready suggestion only when the
+    lines it replaces match the pull request.
 12. Publishes only deliberate patches when the agent requests publication, the
     command permits it, and repository and actor authorization still pass.
 

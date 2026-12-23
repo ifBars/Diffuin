@@ -159,16 +159,17 @@ describe("JobStore", () => {
     const queued = store.enqueue({ ...request, deliveryId: "artifact-job" })!;
     const artifact: DiffuinArtifact = {
       intent: "review", workflow: "review-pull-request", kind: "review", verdict: "changes_requested",
-      confidence: "high", summary: "One issue.", evidence: [], designChoices: [], phases: [],
+      confidence: "high", summary: "One issue.", review: { performed: true, headline: "", changes: [] }, evidence: [], designChoices: [], phases: [],
       validationPerformed: [], validationRemaining: [], openQuestions: [], pullRequestTitle: "", closesIssue: false,
       issuePolish: { needed: false, title: "", body: "", reason: "" },
       findings: [{
         severity: "P1", title: "Unsafe mutation", path: "src/api.ts", line: 10,
         body: "Mutation bypasses the guard.", recommendation: "Use the guarded path.",
+        startLine: 10, verification: "", suggestion: { original: "", replacement: "" },
       }],
     };
     store.saveArtifact(queued, artifact, "abc123", 77);
-    store.recordDeliveredFindings(queued.id, artifact, [501]);
+    store.recordDeliveredFindings(queued.id, artifact.findings, [501]);
     assert.equal(store.recordFeedback({
       ...request,
       deliveryId: "reaction-1",

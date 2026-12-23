@@ -163,7 +163,7 @@ describe("generic agent delivery", () => {
   it("preserves arbitrary Markdown without fixed sections or a summary-size limit", () => {
     const body = `| Option | Tradeoff |\n|---|---|\n| A | Simple |\n\n${"More context. ".repeat(300)}`;
     const artifact = parseArtifact(JSON.stringify({ ...envelope, body, publishChanges: false }));
-    const rendered = renderArtifact(artifact, { mode: "auto", model: "model", reasoningEffort: "high", reason: "test" }, { threadId: "thread", elapsedSeconds: 1 });
+    const rendered = renderArtifact(artifact, { mode: "auto", model: "model", reasoningEffort: "high", reason: "test" }, { elapsedSeconds: 1 });
     assert.ok(rendered.body.startsWith(body));
     assert.equal("intent" in artifactOutputSchema.properties, false);
     assert.equal("kind" in artifactOutputSchema.properties, false);

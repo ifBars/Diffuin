@@ -1,4 +1,4 @@
-import { artifactOutputSchema, parseArtifact, renderArtifact, renderInlineFallback } from "./artifact.js";
+import { artifactOutputSchema, parseArtifact, renderArtifact } from "./artifact.js";
 import { ProviderUnavailableError } from "./claude.js";
 import type { Config } from "./config.js";
 import { buildPrompt } from "./prompt.js";
@@ -153,11 +153,13 @@ export class Worker {
         );
       };
       let result: CodexResult;
+      let fallbackReason: string | undefined;
       try {
         result = await runAgent(route);
       } catch (error) {
         if (!(error instanceof ProviderUnavailableError) || !route.fallback) throw error;
         console.warn(`Job ${job.id}: ${error.message}; retrying with ${route.fallback.model}`);
+        fallbackReason = error.message;
         route = { ...route.fallback, reason: `${error.message}; ${route.fallback.reason}` };
         // A failed progress update must not stop the retry.
         await this.github.updateComment(job, statusCommentId, startedStatus(job, route)).catch(() => undefined);
@@ -173,15 +175,21 @@ export class Worker {
         threadId: result.threadId,
       });
       const publishChanges = requestsPublication(artifact);
-      const rendered = renderArtifact(artifact, route, {
-        threadId: result.threadId,
-        ...(result.provider ? { provider: result.provider } : {}),
-        elapsedSeconds: Math.round((Date.now() - startedAt) / 1000),
-        includeImplementationAction:
-          job.kind === "issue" && !publishChanges &&
-          (artifact.offerImplementation ?? (artifact.intent === "investigate" || artifact.intent === "plan")),
-      });
-      assertNoSecrets(rendered.body);
+      const render = (inline: boolean) => {
+        const reply = renderArtifact(artifact, route, {
+          elapsedSeconds: Math.round((Date.now() - startedAt) / 1000),
+          ...(fallbackReason ? { fallbackReason } : {}),
+          includeImplementationAction:
+            job.kind === "issue" && !publishChanges &&
+            (artifact.offerImplementation ?? (artifact.intent === "investigate" || artifact.intent === "plan")),
+          ...(pullRequest && !publishChanges
+            ? { review: { inline, ...(pullRequest.patches ? { patches: pullRequest.patches } : {}) } }
+            : {}),
+        });
+        assertNoSecrets([reply.body, ...reply.inlineComments.map((comment) => comment.body)].join("\n"));
+        return reply;
+      };
+      let rendered = render(true);
 
       let issueUpdateNotice = "";
       if (job.kind === "issue" && !publishChanges && artifact.issuePolish.needed) {
@@ -214,15 +222,17 @@ export class Worker {
           ? `No changes were published. The unpublished patch is retained with Diffuin run \`${job.id}\`.\n\n`
           : review ? "I made no repository changes.\n\n"
           : publishChanges ? "No repository changes were produced, so no commit or pull request was created.\n\n" : "";
-        let body = `${noChangesNotice}${issueUpdateNotice}${rendered.body}`;
-        if (job.kind === "pull_request" && !publishChanges && rendered.inlineComments.length) {
+        if (pullRequest && rendered.inlineComments.length) {
           try {
-            const externalCommentIds = await this.github.reviewPullRequest(job, "", rendered.inlineComments);
-            this.store.recordDeliveredFindings?.(job.id, artifact, externalCommentIds);
-          } catch {
-            body += renderInlineFallback(rendered.inlineComments);
+            const externalCommentIds = await this.github.reviewPullRequest(job, pullRequest.headSha, rendered.inlineComments);
+            this.store.recordDeliveredFindings?.(job.id, rendered.inlineFindings, externalCommentIds);
+          } catch (error) {
+            const message = error instanceof Error ? error.message : String(error);
+            console.warn(`Job ${job.id}: inline review failed, moving findings to the reply: ${message.slice(0, 300)}`);
+            rendered = render(false);
           }
         }
+        const body = `${noChangesNotice}${issueUpdateNotice}${rendered.body}`;
         await this.replaceStatus(job, statusCommentId, body);
         if (review) await this.replyToRequestedReview(job, review, body);
         this.store.finish(job.id, "succeeded");

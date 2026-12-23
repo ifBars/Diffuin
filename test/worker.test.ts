@@ -204,8 +204,8 @@ describe("Worker review delivery", () => {
     assert.equal(guidanceReference, "refs/diffuin/base");
     assert.match(progressComment, /^I'm reviewing this pull request\./);
     assert.equal(inline.length, 1);
-    assert.match(updates[0] ?? "", /## Diffuin review/);
-    assert.match(updates[0] ?? "", /AI notice/);
+    assert.match(updates[0] ?? "", /^> \[!IMPORTANT\]\n> 🟠 \*\*Changes recommended · 1 major\*\*/);
+    assert.match(updates[0] ?? "", /AI-generated/);
     assert.doesNotMatch(updates[0] ?? "", /truncated/);
     assert.equal(readSessionClosed, true);
     assert.equal(assetReadSessionClosed, true);
@@ -532,7 +532,7 @@ describe("Worker review delivery", () => {
 });
 
 describe("Worker provider fallback", () => {
-  async function process(requestedModel?: string, progressUpdateFails = false) {
+  async function process(requestedModel?: string, progressUpdateFails = false, reviewFails = false) {
     const models: string[] = [];
     const comments: string[] = [];
     let status = "";
@@ -545,7 +545,11 @@ describe("Worker provider fallback", () => {
         if (progressUpdateFails && body.startsWith("I'm ")) throw new Error("GitHub is busy");
         comments.push(body);
       },
-      reviewPullRequest: async () => [],
+      reviewPullRequest: async (_request: Job, commitSha: string) => {
+        assert.equal(commitSha, "abc");
+        if (reviewFails) throw new Error("Unprocessable Entity");
+        return [];
+      },
       getDefaultBranch: async () => "beta",
       getPullRequest: async () => ({
         title: "Small fix", body: "", baseBranch: "beta", headBranch: "fix", headSha: "abc",
@@ -599,7 +603,16 @@ describe("Worker provider fallback", () => {
     assert.deepEqual(models, ["claude-opus-5-6", "gpt-6-luna"]);
     assert.equal(status, "succeeded");
     assert.match(comments[1] ?? "", /gpt-6-luna.*Claude is unavailable \(rate_limit\)/);
-    assert.match(comments.at(-1) ?? "", /Provider: `codex`[\s\S]*Model: `gpt-6-luna`/);
+    assert.match(comments.at(-1) ?? "", /`gpt-6-luna`.*Claude is unavailable \(rate_limit\), so this fallback model answered/);
+  });
+
+  it("moves findings into the reply when GitHub rejects the inline review", async () => {
+    const { comments, status } = await process(undefined, false, true);
+    assert.equal(status, "succeeded");
+    const reply = comments.at(-1) ?? "";
+    assert.match(reply, /### Findings not placed on a diff line[\s\S]*The client can mutate server state\./);
+    assert.doesNotMatch(reply, /### Inline findings/);
+    assert.match(reply, /<\/sub>$/);
   });
 
   it("still retries when the progress comment cannot be updated", async () => {

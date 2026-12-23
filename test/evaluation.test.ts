@@ -33,7 +33,7 @@ describe("evaluationSplit", () => {
     })!;
     const artifact: DiffuinArtifact = {
       intent: "answer", workflow: "none", kind: "response", verdict: "not_applicable",
-      confidence: "high", summary: "Answered.", findings: [], evidence: [], designChoices: [], phases: [],
+      confidence: "high", summary: "Answered.", review: { performed: false, headline: "", changes: [] }, findings: [], evidence: [], designChoices: [], phases: [],
       validationPerformed: [], validationRemaining: [], openQuestions: [], pullRequestTitle: "", closesIssue: false,
       issuePolish: { needed: false, title: "", body: "", reason: "" },
     };

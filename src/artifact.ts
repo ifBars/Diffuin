@@ -1,7 +1,14 @@
 import { z } from "zod";
 import type { ExecutionRoute } from "./routing.js";
 import { renderPlanAction } from "./plan-action.js";
-import type { HarnessProvider } from "./types.js";
+import {
+  placeFindings,
+  renderOutsideFindings,
+  renderReviewHeader,
+  toInlineComment,
+  type Finding,
+  type InlineComment,
+} from "./review.js";
 
 const findingSchema = z.object({
   severity: z.enum(["P0", "P1", "P2"]),
@@ -10,6 +17,15 @@ const findingSchema = z.object({
   line: z.number().int().min(0),
   body: z.string().min(1).max(1_500),
   recommendation: z.string().min(1).max(800),
+  startLine: z.number().int().min(0).default(0),
+  effort: z.enum(["quick_win", "heavy_lift"]).optional(),
+  basis: z.enum(["observed", "predicted"]).optional(),
+  // The output schema sets length limits. An overlong field here should not discard a finished review.
+  verification: z.string().default(""),
+  suggestion: z.object({
+    original: z.string(),
+    replacement: z.string(),
+  }).default({ original: "", replacement: "" }),
 });
 
 const taskSchema = z.object({
@@ -34,6 +50,11 @@ export const artifactSchema = z.object({
   confidence: z.enum(["low", "medium", "high"]).default("medium"),
   summary: z.string().min(1).max(2_000).default(""),
   findings: z.array(findingSchema).max(6).default([]),
+  review: z.object({
+    performed: z.boolean(),
+    headline: z.string(),
+    changes: z.array(z.string()),
+  }).default({ performed: false, headline: "", changes: [] }),
   evidence: z.array(z.string().max(1_000)).max(4).default([]),
   designChoices: z.array(z.string().max(1_000)).max(3).default([]),
   phases: z.array(phaseSchema).max(4).default([]),
@@ -57,25 +78,51 @@ export type DiffuinArtifact = z.infer<typeof artifactSchema>;
 export const artifactOutputSchema = {
   type: "object",
   additionalProperties: false,
-  required: ["body", "publishChanges", "offerImplementation", "findings", "pullRequestTitle", "closesIssue", "issuePolish"],
+  required: ["body", "publishChanges", "offerImplementation", "review", "findings", "pullRequestTitle", "closesIssue", "issuePolish"],
   properties: {
     body: { type: "string", minLength: 1 },
     publishChanges: { type: "boolean" },
     offerImplementation: { type: "boolean" },
+    review: {
+      type: "object",
+      additionalProperties: false,
+      required: ["performed", "headline", "changes"],
+      properties: {
+        performed: { type: "boolean" },
+        headline: { type: "string", maxLength: 400 },
+        changes: { type: "array", maxItems: 5, items: { type: "string", maxLength: 300 } },
+      },
+    },
     findings: {
       type: "array",
       maxItems: 6,
       items: {
         type: "object",
         additionalProperties: false,
-        required: ["severity", "title", "path", "line", "body", "recommendation"],
+        required: [
+          "severity", "title", "path", "startLine", "line", "body", "recommendation",
+          "effort", "basis", "verification", "suggestion",
+        ],
         properties: {
           severity: { type: "string", enum: ["P0", "P1", "P2"] },
           title: { type: "string" },
           path: { type: "string" },
+          startLine: { type: "integer", minimum: 0 },
           line: { type: "integer", minimum: 0 },
           body: { type: "string" },
           recommendation: { type: "string" },
+          effort: { type: "string", enum: ["quick_win", "heavy_lift"] },
+          basis: { type: "string", enum: ["observed", "predicted"] },
+          verification: { type: "string", maxLength: 1_000 },
+          suggestion: {
+            type: "object",
+            additionalProperties: false,
+            required: ["original", "replacement"],
+            properties: {
+              original: { type: "string", maxLength: 4_000 },
+              replacement: { type: "string", maxLength: 4_000 },
+            },
+          },
         },
       },
     },
@@ -95,8 +142,6 @@ export const artifactOutputSchema = {
   },
 } as const;
 
-const AI_NOTICE = "**AI notice:** Generated with AI assistance and not guaranteed accurate. Verify findings and plans against the current source and runtime.";
-
 export function parseArtifact(value: string): DiffuinArtifact {
   return artifactSchema.parse(JSON.parse(value));
 }
@@ -104,55 +149,35 @@ export function parseArtifact(value: string): DiffuinArtifact {
 export function renderArtifact(
   artifact: DiffuinArtifact,
   route: ExecutionRoute,
-  metadata: { threadId: string; elapsedSeconds: number; provider?: HarnessProvider; includeImplementationAction?: boolean },
-): { body: string; inlineComments: Array<{ path: string; line: number; body: string }> } {
-  const inlineComments = artifact.findings
-    .filter((finding) => finding.path && finding.line > 0)
-    .map((finding) => ({
-      path: finding.path,
-      line: finding.line,
-      body: `### [${finding.severity}] ${finding.title}\n\n${finding.body}\n\n**Recommended change:** ${finding.recommendation}`,
-    }));
-
+  metadata: {
+    elapsedSeconds: number;
+    fallbackReason?: string;
+    includeImplementationAction?: boolean;
+    /** Set when the reply answers a pull request without publishing changes. */
+    review?: { inline: boolean; patches?: Readonly<Record<string, string>> };
+  },
+): { body: string; inlineComments: InlineComment[]; inlineFindings: Finding[] } {
+  const { inline, outside } = metadata.review?.inline
+    ? placeFindings(artifact.findings, metadata.review.patches)
+    : { inline: [], outside: artifact.findings };
+  const isReview = artifact.review.performed || artifact.kind === "review" || artifact.findings.length > 0;
   const content = artifact.body ?? (artifact.kind === "plan"
     ? renderPlan(artifact)
     : artifact.kind === "review"
-      ? renderReview(artifact)
+      ? `${artifact.summary}${renderEvidenceAndValidation(artifact)}`
       : renderResponse(artifact, route));
-  const implementationAction = metadata.includeImplementationAction
-    ? `\n\n${renderPlanAction()}`
-    : "";
-  return { body: `${content}${implementationAction}\n\n${renderMetadata(route, metadata)}\n\n---\n${AI_NOTICE}`, inlineComments };
-}
-
-export function renderInlineFallback(
-  comments: Array<{ path: string; line: number; body: string }>,
-): string {
-  if (!comments.length) return "";
-  return `\n\n### Findings that could not be placed inline\n\n${comments.map((comment) =>
-    `**\`${comment.path}:${comment.line}\`**\n\n${comment.body}`
-  ).join("\n\n---\n\n")}`;
-}
-
-function renderReview(artifact: DiffuinArtifact): string {
-  const counts = ["P0", "P1", "P2"]
-    .map((severity) => [severity, artifact.findings.filter((finding) => finding.severity === severity).length] as const)
-    .filter(([, count]) => count > 0)
-    .map(([severity, count]) => `${count} ${severity}`)
-    .join(", ") || "none";
-  const findings = artifact.findings.length
-    ? `\n\n### Findings\n\n${artifact.findings.map((finding) => {
-      const location = finding.path ? ` — \`${finding.path}${finding.line > 0 ? `:${finding.line}` : ""}\`` : "";
-      return `- **${finding.severity}: ${finding.title}**${location}`;
-    }).join("\n")}`
-    : "\n\nNo actionable findings.";
-  const unplaced = artifact.findings.filter((finding) => !finding.path || finding.line <= 0);
-  const unplacedDetails = unplaced.length
-    ? `\n\n### Unplaced findings\n\n${unplaced.map((finding) =>
-      `#### [${finding.severity}] ${finding.title}\n\n${finding.body}\n\n**Recommended change:** ${finding.recommendation}`
-    ).join("\n\n")}`
-    : "";
-  return `## Diffuin review\n\n**Verdict:** ${label(artifact.verdict)}  \n**Confidence:** ${label(artifact.confidence)}  \n**Findings:** ${counts}\n\n${artifact.summary}${findings}${unplacedDetails}${renderEvidenceAndValidation(artifact)}`;
+  const sections = [
+    metadata.review && isReview ? renderReviewHeader(artifact.review, artifact.findings, inline) : "",
+    renderOutsideFindings(outside),
+    content,
+    metadata.includeImplementationAction ? renderPlanAction() : "",
+    renderFooter(route, metadata),
+  ];
+  return {
+    body: sections.filter(Boolean).join("\n\n"),
+    inlineComments: inline.map(toInlineComment),
+    inlineFindings: inline,
+  };
 }
 
 function renderPlan(artifact: DiffuinArtifact): string {
@@ -191,13 +216,11 @@ function section(title: string, values: string[], numbered = false): string {
   return `\n\n### ${title}\n\n${values.map((value, index) => numbered ? `${index + 1}. ${value}` : `- ${value}`).join("\n")}`;
 }
 
-function renderMetadata(
-  route: ExecutionRoute,
-  metadata: { threadId: string; elapsedSeconds: number; provider?: HarnessProvider },
-): string {
-  const provider = metadata.provider ?? "codex";
-  const runLabel = { claude: "Claude session", codex: "Codex thread", spark: "Spark run" }[provider];
-  return `<details>\n<summary>Diffuin run details</summary>\n\n- Provider: \`${provider}\`\n- Model: \`${route.model}\`\n- Reasoning: \`${route.reasoningEffort}\` (${route.reason})\n- Elapsed: ${metadata.elapsedSeconds}s\n- ${runLabel}: \`${metadata.threadId}\`\n\n</details>`;
+function renderFooter(route: ExecutionRoute, metadata: { elapsedSeconds: number; fallbackReason?: string }): string {
+  const minutes = Math.floor(metadata.elapsedSeconds / 60);
+  const elapsed = `${minutes ? `${minutes}m ` : ""}${metadata.elapsedSeconds % 60}s`;
+  const fallback = metadata.fallbackReason ? ` · ⚠️ ${metadata.fallbackReason}, so this fallback model answered` : "";
+  return `---\n<sub>🤖 \`${route.model}\` · ${route.reasoningEffort} reasoning · ${elapsed}${fallback} · AI-generated, so check it against the current source and runtime.</sub>`;
 }
 
 function label(value: string): string {
