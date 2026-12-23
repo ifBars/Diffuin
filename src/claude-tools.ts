@@ -32,7 +32,7 @@ export async function checkToolAccess(
   if (requested === undefined && field === "file_path") return "A file path is required";
   // Glob patterns can carry their own root, which would bypass the path check.
   if (toolName === "Glob" && typeof values.pattern === "string" &&
-      (isAbsolute(values.pattern) || /^[~\\/]/.test(values.pattern) || values.pattern.includes(".."))) {
+      (/^(?:[~\\/]|[A-Za-z]:)/.test(values.pattern) || values.pattern.includes(".."))) {
     return "Use a relative pattern with the path field";
   }
   if (requested?.startsWith("~")) return "Home-relative paths are not available";
